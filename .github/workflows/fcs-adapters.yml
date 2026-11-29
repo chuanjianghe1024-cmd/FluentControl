@@ -41,12 +41,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
             10.0.x
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Build host and test live HTTP/TCP boundaries
@@ -72,7 +72,7 @@ jobs:
           sudo ip link add vcan0 type vcan
           sudo ip link set vcan0 up
           python tests/fcs-adapters/integration.py --vcan vcan0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: runner.os == 'Linux'
         with:
           node-version: '24'
@@ -86,7 +86,7 @@ jobs:
           node tests/fcs-manager/ui.cjs
       - name: Publish optional host preview
         run: dotnet publish src/FluentControl.FcsHost -c Release -r ${{ matrix.rid }} --self-contained true -o host-out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fcs-adapters-preview-${{ matrix.rid }}
           path: |
@@ -127,7 +127,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project tests/FluentControl.FcsOpcUa.Tests -c Release
