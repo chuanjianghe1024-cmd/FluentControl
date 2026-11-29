@@ -36,7 +36,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" Version="1.7.261102100" PrivateAssets="all" />
     <!-- CoreAudio endpoint control only; NAudio's umbrella also brings WinForms
          and the entire WindowsDesktop runtime into self-contained publishing. -->
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
   </ItemGroup>
   <Target Name="CopyDdcHostToOutput" AfterTargets="Build">
     <MSBuild Projects="../FluentControl.DdcHost/FluentControl.DdcHost.csproj" Targets="GetDdcHostPayload" Properties="Configuration=$(Configuration);Platform=$(Platform);SelfContained=$(SelfContained)">
