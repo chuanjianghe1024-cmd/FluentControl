@@ -13,6 +13,7 @@ history.replaceState(null, '', location.pathname);
 let host = null, selected = null, pluginItems = [], working = false;
 let snapshot = null, reachable = false, view = 'link', focusKey = '', editing = null;
 let refreshNumber = 0, polling = false;
+let pendingControl = null, parentOrder = [];
 const expandedOff = new Set(), resources = new Map();
 const inventories = new Map(), health = new Map();
 let scripts = null;
@@ -25,6 +26,7 @@ function controls() {
     $('remove-node').disabled = !host?.capabilities.nodeConfiguration || !reachable || working || !selected || selected.transport==='adapter';
     $('add-node').hidden = !host?.capabilities.nodeConfiguration;
     $('disconnect').hidden = !host;
+    $('edit-control').disabled = !reachable || working || pendingControl!==null;
     for (const b of document.querySelectorAll('.manage-device')) b.disabled = !reachable || working;
     for (const b of document.querySelectorAll('.node')) b.disabled = working;
 }
@@ -33,6 +35,11 @@ function disconnect() {
     refreshNumber++;
     token = ''; host = null; snapshot = null; reachable = false; selected = null;
     pluginItems = []; scripts = null; editing = null; focusKey = ''; view = 'link';
+    pendingControl=null;
+    parentOrder=[];
+    $('control-parents').replaceChildren();
+    $('control-paused').checked=false;
+    text('control-error','');
     for (const c of [resources, expandedOff, inventories, health]) c.clear();
     for (const dlg of document.querySelectorAll('dialog[open]')) dlg.close();
     for (const id of ['manager-token','label-name','label-location','search','plugin-file','password','ssid','bridge-config',
@@ -75,17 +82,17 @@ async function manage(command,args={}) {
     const r = await rpc('usb.manage',{deviceId:selected.deviceId,port:selected.usbPort,command,arguments:args});
     return r.result;
 }
-function button(id,fn) {
+function button(id,fn,success='操作完成') {
     $(id).onclick = async()=>{
         if (working) return;
         working=true;
         $(id).disabled=true;
         controls();
         text('status','正在操作…');
-        try { await fn(); text('status','操作完成'); }
+        try { await fn(); text('status',success); }
         catch(e) {
             text('status','操作失败：'+e.message);
-            for (const [dlg,output] of [['detail','details'],['recovery','recovery-log'],['label-editor','label-error']])
+            for (const [dlg,output] of [['detail','details'],['recovery','recovery-log'],['label-editor','label-error'],['control-editor','control-error']])
                 if ($(dlg).open) text(output,e.message);
         } finally {
             working=false;
@@ -227,7 +234,7 @@ function treeBranch(item,parents,query,showAll) {
     pick.setAttribute('aria-current',String(active));
     if (item.state) pick.append(el('span','◉ ','dot '+item.state));
     pick.append(document.createTextNode(item.title));
-    const caption={location:'位置',service:'服务',script:'脚本',sensor:'传感器',signal:'信号',gateway:'网关',mount:'只读挂载',
+    const caption={location:'位置',service:'服务',script:'脚本',sensor:'传感器',signal:'信号',gateway:'网关',mount:'挂载网关',
         device:item.source?'已共享':item.record.adapterKind||'设备'}[item.kind];
     const sub=el('small',[caption,item.state && statusText[item.state]].filter(Boolean).join(' · '));
     sub.setAttribute('aria-hidden','true');
@@ -302,7 +309,64 @@ function gatewayPanel(g) {
         $('info').append(el('small','CPU 按逻辑处理器数量折算，首次采样后显示。指标仅统计网关主进程。'));
     }
     facts([['网关 ID',g.gatewayId||'当前版本未提供'],['运行平台',$('host-label').textContent],['位置',g.location||'未分组']]);
+    const control=snapshot.mountControl;
+    if (pendingControl!==null)
+        $('info').append(el('p','父网关设置待确认，可刷新设备查看生效状态。','warn'));
+    if (reachable && control?.parents?.length) {
+        const current=control.parents.find(p=>p.role==='primary');
+        facts([['当前主控',control.paused?'已暂停父网关操作':current?.gatewayId||'暂无主控']]);
+    }
 }
+
+// The editor only reorders already granted peers. Roles remain attached to
+// their actual IDs until the exporter acknowledges the new policy.
+function renderParents() {
+    const list=$('control-parents');
+    list.replaceChildren();
+    parentOrder.forEach((p,index)=>{
+        const row=el('li','','parent-row'), title=el('div','');
+        const role={primary:'当前主控',standby:'候选',offline:'离线'}[p.role];
+        const actions=p.actions.map(a=>({'wol.send':'唤醒电脑','sampling.set':'调整采样'}[a]||a));
+        title.append(el('code',p.gatewayId),el('small',[role,...actions].join(' · '),p.role==='primary'?'online':'muted'));
+        row.append(el('strong',index+1),title);
+        for (const [direction,label] of [[-1,'上移'],[1,'下移']]) {
+            const dest=index+direction, move=el('button',direction<0?'↑':'↓');
+            move.setAttribute('aria-label',label+'第 '+(index+1)+' 位父网关');
+            move.title=label;
+            move.disabled=!parentOrder[dest];
+            move.onclick=()=>{
+                if (working) return;
+                [parentOrder[index],parentOrder[dest]]=[parentOrder[dest],parentOrder[index]];
+                renderParents();
+                const buttons=list.children[dest].querySelectorAll('button');
+                const next=buttons[direction<0?0:1];
+                (next.disabled?list.children[dest].querySelector('button:enabled'):next).focus();
+            };
+            row.append(move);
+        }
+        list.append(row);
+    });
+}
+button('edit-control',async()=>{
+    const control=snapshot.mountControl;
+    parentOrder=[...control.parents];
+    $('control-paused').checked=control.paused;
+    text('control-error','');
+    renderParents();
+    $('control-editor').showModal();
+});
+button('save-control',async()=>{
+    const {revision}=snapshot.mountControl;
+    const args={revision,paused:$('control-paused').checked,order:parentOrder.map(p=>p.gatewayId)};
+    $('control-paused').disabled=true;
+    try {
+        const result=await rpc('gateway.controlOrder',{arguments:args});
+        if (!result.saved || result.revision!==revision+1) throw Error('设置未确认，请取消并刷新后重试');
+        pendingControl=result.revision;
+        $('control-editor').close();
+        renderPanel();
+    } finally { $('control-paused').disabled=false; }
+},'设置已提交，等待网关确认');
 
 function healthPanel(d) {
     const h=health.get(d.deviceId);
@@ -325,7 +389,7 @@ function healthPanel(d) {
 function devicePanel(item) {
     const d=item.record, inv=inventories.get(d.deviceId);
     text('summary',item.state==='unknown'?'上级连接不可用，暂时无法确认此设备状态。':
-        item.source?'上级共享的只读信号。维护和授权由来源网关负责。':
+        item.source?'此处展示共享的只读信号。维护和授权由来源网关负责。':
         d.transport==='adapter'?'外部虚拟设备，仅提供已授权信号。':
         '可按需读取传感器与节点能力。点击目录中的“管理设备”查看本机可用的操作。');
     const meta=[['设备 ID',d.deviceId],['位置',d.location||'未分组'],['接入方式',routes(d)]];
@@ -355,6 +419,7 @@ function renderPanel() {
     text('node-state',statusText[item.state]||'位置分组');
     $('node-state').className='pill '+(item.state||'');
     $('edit-label').hidden=!showLabel;
+    $('edit-control').hidden=!gateway || !reachable || !snapshot.mountControl?.parents?.length;
     $('load-sensors').hidden=!device || (!!item.source && item.state!=='online');
     $('read-health').hidden=!device || !!item.source || !inventories.get(r.deviceId)?.hasHealth;
     $('load-scripts').hidden=!host.capabilities.scriptsList || (!gateway && item.kind!=='service');
@@ -368,7 +433,7 @@ function renderPanel() {
             text('summary','位置视图仅改变显示分组。连接关系、权限和订阅保持不变。');
             facts([['位置',item.id.join(' / ')],['直接下级',item.children.length]]); break;
         case 'mount':
-            text('summary',item.state==='online'?'上级只共享显式授权的信号。此挂载不开放设备写入和管理。':
+            text('summary',item.state==='online'?'此处展示来源网关共享的信号。父网关操作需要来源网关单独授权。':
                 '优先检查上级网关及挂载连接。其下节点标记为状态未知，其他分支可继续工作。');
             facts([['网关 ID',r.gatewayId],['上级 ID',r.parentId],['位置',r.location||'未分组'],['适配器',r.adapterId]]); break;
         case 'service':
@@ -407,6 +472,11 @@ async function list(scan=false, background=false) {
         if (!next.gateway || !Array.isArray(next.devices)) throw Error('网关目录响应无效');
         if (snapshot?.gateway.gatewayId!==next.gateway.gatewayId) {
             inventories.clear(); health.clear(); expandedOff.clear(); scripts=null; focusKey='';
+            pendingControl=null;
+        }
+        if (pendingControl!==null && next.mountControl?.revision>=pendingControl) {
+            pendingControl=null;
+            if (background) text('status','已更新父网关设置');
         }
         const known=new Set(next.devices.map(d=>d.deviceId));
         for (const id of inventories.keys()) if (!known.has(id)) inventories.delete(id);
@@ -520,8 +590,8 @@ button('verify-device',async()=>{clearIdentity();const port=$('port').value;if(!
 async function ports(){clearIdentity();const r=await rpc('recovery.ports');$('port').replaceChildren();for(const p of r.ports){const o=el('option',p);o.value=p;$('port').append(o)}}
 button('recover',async()=>{$('recovery').showModal();await ports()});button('ports',ports);
 button('flash',async()=>{if(!verifiedIdentity||verifiedIdentity.port!==$('port').value)throw Error('请先验证 FCS 身份');const f=$('recovery-file').files[0];if(!$('erase').checked||!$('port').value||!f||f.size>6*1024*1024)throw Error('请选择端口、恢复包并确认清空');if(!confirm('将清空 '+$('port').value+' 并重装。请保持 USB 连接。'))return;const upload=await request('/package',await f.arrayBuffer());const start=await rpc('recovery.start',{port:$('port').value,arguments:{path:upload.path,confirmErase:true,identity:verifiedIdentity.identity}});text('recovery-log','正在重装，请勿拔线…');while(true){await new Promise(resolve=>setTimeout(resolve,1000));const s=await rpc('recovery.status');text('recovery-log',s.recovery);if(s.recovery.state==='failed')throw Error(s.recovery.message);if(s.recovery.state==='succeeded'){clearIdentity();break;}}});
-for(const [id,dlg] of [['close-detail','detail'],['close-gateway','gateway'],['close-recovery','recovery'],['close-node','node-config'],['cancel-label','label-editor']])$(id).onclick=()=>{if(!working)$(dlg).close()};
-for(const id of ['detail','gateway','recovery','node-config','label-editor'])$(id).addEventListener('cancel',e=>{if(working)e.preventDefault()});
+for(const [id,dlg] of [['close-detail','detail'],['close-gateway','gateway'],['close-recovery','recovery'],['close-node','node-config'],['cancel-label','label-editor'],['cancel-control','control-editor']])$(id).onclick=()=>{if(!working)$(dlg).close()};
+for(const id of ['detail','gateway','recovery','node-config','label-editor','control-editor'])$(id).addEventListener('cancel',e=>{if(working)e.preventDefault()});
 async function connect(){
     host=null;controls();
     const description=await rpc('manager.capabilities');

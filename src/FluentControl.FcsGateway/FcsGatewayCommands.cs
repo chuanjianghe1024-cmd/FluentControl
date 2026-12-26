@@ -96,6 +96,8 @@ internal static class FcsGatewayCommands
                     return new(registry.Tree.Snapshot(registry.AllDevices(), registry.Subscriptions));
                 case "gateway.label":
                     return new(registry.Tree.SetLabel(arguments, registry.AllDevices()));
+                case "gateway.controlOrder":
+                    return new(registry.Tree.SetControlOrder(arguments));
                 case "scripts.list":
                     return new(FcsManagement.Scripts(FcsScripts.DirectoryPath));
                 case "adapters.status":
