@@ -84,6 +84,13 @@ textarea{display:block;min-height:75px;font-family:Consolas,monospace}
 label input,label textarea{color:var(--ink);margin-top:4px}
 dialog{padding:22px;max-width:780px;width:92%;max-height:86vh;overflow:auto}
 #label-editor{max-width:460px}
+#control-editor{max-width:640px}
+#control-parents{padding:0;list-style:none}
+.parent-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:12px 0;border-bottom:1px solid var(--stroke)}
+.parent-row small{margin:3px 0 0}
+.parent-row code{font-size:13px}
+.parent-row button{padding:5px 10px}
+#control-paused{accent-color:var(--accent)}
 dialog::backdrop{background:#14272a66}
 fieldset{border:1px solid var(--stroke);border-radius:10px;min-width:0}
 fieldset:disabled{opacity:.8}
@@ -143,6 +150,7 @@ fieldset:disabled{opacity:.8}
 <p id="summary" class="muted"></p>
 <div id="info"></div><div class="bar" id="node-actions">
 <button id="edit-label">编辑名称和位置</button>
+<button id="edit-control" hidden>父网关控制</button>
 <button id="load-sensors">读取传感器与能力</button>
 <button id="read-health">读取节点健康</button>
 <button id="load-scripts">读取脚本清单</button>
@@ -151,6 +159,15 @@ fieldset:disabled{opacity:.8}
 </article>
 </main>
 </div>
+<dialog id="control-editor" aria-labelledby="control-title">
+<h2 id="control-title">父网关控制</h2>
+<p class="muted">仅列出获准操作的父网关。当前主控失联且租约到期后，按顺序由首个在线候选接替。调整顺序不会切换正在工作的主控。</p>
+<ol id="control-parents" aria-label="父网关接替顺序"></ol>
+<label><input id="control-paused" type="checkbox"> 暂停所有父网关的操作</label>
+<small>暂停后，本机仍可操作，已授权的订阅继续更新。恢复后按新顺序选择主控。</small>
+<p id="control-error" class="warn" role="status"></p>
+<div class="bar"><button id="save-control" class="primary">保存设置</button><button id="cancel-control">取消</button></div>
+</dialog>
 <dialog id="label-editor" aria-labelledby="editor-title">
 <h2 id="editor-title">编辑名称和位置</h2>
 <p class="muted" id="edit-target"></p>

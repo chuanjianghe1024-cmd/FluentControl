@@ -2,6 +2,7 @@
 
 ## Unreleased — FCS 设备树与可选共享 / Device tree and optional sharing
 
+- [挂载控制](docs/fcs-mount-v2.md)新增独立令牌、候选排序、暂停、15 秒租约和动作回执。Opt-in direct parent control adds ordered failover, pause and durable receipts for preset WoL and Windows USB sampling.
 - Windows/Linux 管理页可选中网关查看主进程占用和订阅，支持搜索、位置分组及本机标签。FC 继续订阅所选信号。See [Gateway and device tree](docs/fcs-gateway-tree.md) for process metrics, search, location groups and local labels.
 - 支持按需读取兼容 C3 的健康快照，配套固件可在可信局域网独立显示光照。Read compatible C3 health on demand or view light and diagnostics directly on a trusted LAN.
 - 增加[独立授权的只读挂载](docs/fcs-gateway-mounts.md)，最多四层，上级不可达时下级状态未知。Read-only mounts require individual grants and support up to four levels below the root. Unreachable parents leave descendants in an unknown state.
