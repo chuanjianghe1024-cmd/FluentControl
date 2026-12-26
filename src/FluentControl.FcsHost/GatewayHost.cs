@@ -91,6 +91,7 @@ internal sealed class GatewayHost : IDisposable
         public readonly ConcurrentDictionary<string, JsonElement> Metadata = new();
         public HostSample? Latest;
         public bool Failed = true;
+        public int ReadingGateway;
     }
     private readonly ConcurrentDictionary<string, State> nodes = new(StringComparer.Ordinal);
     private readonly HttpClient client;
@@ -99,6 +100,7 @@ internal sealed class GatewayHost : IDisposable
     private readonly object configurationGate = new();
     private readonly SemaphoreSlim discoveryGate = new(1, 1);
     public readonly HostHistory History;
+    public readonly FcsGatewayTree Tree;
     public readonly FcsAdapters Adapters;
     public readonly FcsSubscriptions Subscriptions;
     public TimeSpan Freshness => TimeSpan.FromMilliseconds(config.PollMilliseconds * 3 + 4000);
@@ -109,6 +111,7 @@ internal sealed class GatewayHost : IDisposable
             { Timeout = TimeSpan.FromSeconds(3) };
         foreach (var node in config.Nodes) nodes[node.DeviceId] = new State(node);
         History = new(directory);
+        Tree = new(directory, "linux-host");
         Adapters = new(directory);
         Subscriptions = new((id, cancel) => Task.FromResult(JsonSerializer.SerializeToElement(Node(id, "data.read", default))));
         Adapters.Changed += Subscriptions.Notify;
@@ -163,6 +166,26 @@ internal sealed class GatewayHost : IDisposable
         deviceId = s.Node.DeviceId, ip = s.Node.Ip, status = Online(s) ? "online" : "offline",
         lux = (double?)null, lastSampleUtc = Volatile.Read(ref s.Latest)?.ReceivedAtUtc, transport = "lan"
     }).Concat(Adapters.Snapshot()).ToArray();
+    // Selection-only C3 diagnostics: never add another request to the periodic collector.
+    // Only a registered, online node with the exact read-only operation is eligible.
+    public async Task<object> ReadGatewayAsync(string id, JsonElement arguments, CancellationToken cancel)
+    {
+        const string op = "gateway.snapshot";
+        FcsNode.Arguments(op, arguments);
+        if (!nodes.TryGetValue(id, out var state) || !Online(state) ||
+            !state.Metadata.TryGetValue("operations.list", out var catalog))
+            throw new IOException("Device unavailable.");
+        FcsNode.Require(catalog, op, "lan");
+        if (Interlocked.Exchange(ref state.ReadingGateway, 1) != 0) throw new IOException("Node busy.");
+        try
+        {
+            var frame = await ReadAsync(state.Node, op, cancel);
+            if (!nodes.TryGetValue(id, out var current) || !ReferenceEquals(state, current) || !Online(state))
+                throw new IOException("Gateway route changed.");
+            return new { protocol = "fcs-gateway/1", result = frame, transport = "lan" };
+        }
+        finally { Volatile.Write(ref state.ReadingGateway, 0); }
+    }
     public object Node(string id, string op, JsonElement arguments)
     {
         if (FcsAdapters.IsExternal(id)) return Adapters.Node(id, op, arguments);

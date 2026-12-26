@@ -63,6 +63,16 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         }
         return keys.OrderBy(k => k.Id, StringComparer.Ordinal).ToArray();
     }
+    // Count distinct active leases, not HTTP calls or the number of clients.
+    internal (int Signals, int Devices) Counts()
+    {
+        lock (gate)
+        {
+            var active = entries.Values.Where(e => Stopwatch.GetElapsedTime(e.Lease).TotalMilliseconds <= LeaseMilliseconds)
+                .Select(e => e.Key.DeviceId).ToArray();
+            return (active.Length, active.Distinct(StringComparer.Ordinal).Count());
+        }
+    }
     private void Sweep()
     {
         foreach (var key in entries.Where(p => Stopwatch.GetElapsedTime(p.Value.Lease).TotalMilliseconds > LeaseMilliseconds).Select(p => p.Key).ToArray())

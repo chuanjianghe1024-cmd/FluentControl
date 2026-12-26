@@ -1,5 +1,13 @@
 # 更新记录
 
+## Unreleased — FCS 设备树与可选共享 / Device tree and optional sharing
+
+- Windows/Linux 管理页可选中网关查看主进程占用和订阅，支持搜索、位置分组及本机标签。FC 继续订阅所选信号。See [Gateway and device tree](docs/fcs-gateway-tree.md) for process metrics, search, location groups and local labels.
+- 支持按需读取兼容 C3 的健康快照，配套固件可在可信局域网独立显示光照。Read compatible C3 health on demand or view light and diagnostics directly on a trusted LAN.
+- 增加[独立授权的只读挂载](docs/fcs-gateway-mounts.md)，最多四层，上级不可达时下级状态未知。Read-only mounts require individual grants and support up to four levels below the root. Unreachable parents leave descendants in an unknown state.
+- [可选网站连接](docs/fcs-cloud-link.md)支持所有者配对、光照上传及逐次验证。唤醒目标由本机预设，采样修改限 Windows USB。The optional client supports owner pairing, light uploads and per-action passkey verification for a preset WoL target or Windows USB sampling.
+- 配套网站预览支持按链接向指定账号提供可撤销的只读光照分享。默认关闭，公共站点未上线，实机待验收。The companion site preview supports revocable, read-only light sharing with named accounts. Sharing is opt-in. Public deployment and hardware acceptance are pending.
+
 - 开发预览 / Unreleased preview: C3 ESP-NOW/BTHome 接入桥的 Gateway USB 配置与签名只读 worker，复用原有授权和订阅；见 [指南](docs/fcs-wireless-bridge.md)。需配套固件，未实机验收。
 
 ## Unreleased — shared Gateway subscriptions

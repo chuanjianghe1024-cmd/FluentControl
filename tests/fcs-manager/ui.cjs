@@ -1,6 +1,7 @@
 const {chromium}=require('playwright');
 const fs=require('node:fs');const path=require('node:path');const assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.FCS_TEST_BROWSER,channel:process.platform==='win32'?'msedge':undefined});try{
+await require('./tree.cjs')(browser);
 const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));const calls=[];
 const folder=path.resolve('tools/fcs-manager');const token='fixture-secret';let enabled=false;
 await page.route('http://127.0.0.1:18765/**',async route=>{const req=route.request(),p=new URL(req.url()).pathname;

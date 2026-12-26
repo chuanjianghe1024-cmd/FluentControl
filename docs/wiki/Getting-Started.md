@@ -61,9 +61,9 @@ Close normally to keep FC in the tray; exit from the tray before manually instal
 
 ## 光照订阅与历史记录 / Light subscriptions and history
 
-固件、组合接线、驱动和说明书链接集中在 [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors)（当前私有，需要访问权限）。v0.3.135 已发布原生 RP2040 USB 订阅、0.2 秒至 24 小时采样设置与本地历史。先保存兼容固件并退出 Thonny，再在设置 → 自动调节预设 → 光照强度中发现设备；也可添加 HTTP 来源。添加后默认采集当前来源的历史，自动亮度保持关闭；历史容量合计 64 MiB，满后轮换最早分段。参见[接入步骤与验证边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md)。Windows/WinUI/MSI/Setup 自动化已通过；实体 RP2040 完整联调、真实显示器和混合 DPI 仍未确认。C3/CH552 固件及 FC 刷写尚未实现。
+固件、组合接线、驱动和说明书链接集中在 [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors)（当前私有，需要访问权限）。v0.3.135 已发布原生 RP2040 USB 订阅、0.2 秒至 24 小时采样设置与本地历史。先保存兼容固件并退出 Thonny，再在设置 → 自动调节预设 → 光照强度中发现设备；也可添加 HTTP 来源。添加后默认采集当前来源的历史，自动亮度保持关闭；历史容量合计 64 MiB，满后轮换最早分段。参见[接入步骤与验证边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md)。Windows/WinUI/MSI/Setup 自动化已通过；实体 RP2040 完整联调、真实显示器和混合 DPI 仍未确认。以上仅说明 v0.3.135 的能力。C3 开发版使用下方的 FCS 网关管理页。
 
-Firmware, board/sensor combinations and official setup links live in [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors), currently private. v0.3.135 ships native RP2040 USB subscriptions, 0.2-second–24-hour sampling and 64 MiB rolling local history across subscriptions. Install compatible firmware, close Thonny, then discover the device under Settings → Adaptive presets → Illuminance; HTTP sources are also supported. Adding a source records the active source while leaving brightness automation off. See the [connection guide and validation boundary](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). Windows/WinUI/MSI/Setup automation passed; physical RP2040 integration, real displays and mixed DPI remain unverified. C3/CH552 firmware and flashing from FC are not implemented.
+Firmware, board/sensor combinations and official setup links live in [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors), currently private. v0.3.135 ships native RP2040 USB subscriptions, 0.2-second–24-hour sampling and 64 MiB rolling local history across subscriptions. Install compatible firmware, close Thonny, then discover the device under Settings → Adaptive presets → Illuminance; HTTP sources are also supported. Adding a source records the active source while leaving brightness automation off. See the [connection guide and validation boundary](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). Windows/WinUI/MSI/Setup automation passed; physical RP2040 integration, real displays and mixed DPI remain unverified. This describes v0.3.135. For C3 preview builds, use the Gateway manager below.
 
 
 ### 可选常驻网关 / Optional always-on Gateway
@@ -74,6 +74,22 @@ FC defaults to its bundled local Gateway. An optional Linux/Docker Gateway can c
 
 ### 网关管理页 / Gateway manager
 
-开发版中，“打开 FCS 设备管理”会打开当前选中的本机或远程网关。Windows/Linux 共用设备列表和详情；Linux 使用独立的 `manager.token` 登录，可扫描或手动登记局域网设备。FC/HA 的 `gateway.token` 保持只读。Linux 仍不支持 USB 配网、设备插件安装和重装；这些操作使用 Windows 网关。详见[管理与部署](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。
+开发版中，“打开 FCS 设备管理”会打开当前选中的本机或远程网关。Windows/Linux 共用设备目录和详情；Linux 使用独立的 `manager.token` 登录，可扫描或手动登记局域网设备。FC/HA 的 `gateway.token` 保持只读。Linux 仍不支持 USB 配网、设备插件安装和重装；这些操作使用 Windows 网关。详见[管理与部署](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。
 
 Development builds open the selected local or remote Gateway manager. Windows/Linux share the device UI; Linux uses a separate management token for LAN discovery and registration. FC/HA reader credentials remain read-only, and USB management/recovery remain Windows-only.
+
+### 设备树与单板预览 / Device tree and standalone C3 preview
+
+以下操作需要兼容的开发版和配套固件，尚未完成实机验收。
+
+1. **只有一块 C3** 时，先通过 USB 连接 Wi-Fi，在路由器查出 C3 地址。用同一可信局域网内的手机打开 `http://<C3 的 IPv4>:8766/`，查看光照和运行状态。页面使用未加密的 HTTP，同网可达者能读取，请勿向公网开放。浏览页面不会触发本地规则。
+2. **使用 FC** 时，打开 FCS 设备管理，选择网关本身查看 CPU、内存和订阅数量。扫描设备，点选设备名称，再点“读取传感器与能力”。支持时可按需读取节点健康。通过“编辑名称和位置”填入“家 / 书房”，切换到“按位置”即可找到设备。返回 FC 自动调节页勾选光照信号。详见[网关与设备树](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-tree.md)。
+3. **多处设备**可通过[只读挂载](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-mounts.md)接入。每个来源独立授权。上级离线时下级状态未知，请先检查上级。位置分组不会改变权限。
+4. **网站配对**默认关闭，需要常开的授权客户端和配套网站，公共站点尚未上线。上传可能延迟。分享光照仅提供只读访问。唤醒电脑、修改采样需在本机分别允许，并由所有者逐次验证。详见[可选网站连接](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-cloud-link.md)。
+
+These steps require matching preview builds and firmware. Hardware acceptance is pending.
+
+1. **C3 only** — provision Wi-Fi over USB and find the board's IPv4 address on the router. Open `http://<C3 IPv4>:8766/` on a trusted LAN to check light and health. Anyone with network access can read the unencrypted page. Keep it off the internet. Preview reads never trigger local rules.
+2. **With FC** — open FCS device management. Select the Gateway for process CPU, memory and subscription counts. Scan, select a device, then read sensors and capabilities. Read node health if available. Save a location such as `Home / Study` and switch to the location view. In FC, select the light signal for adaptive brightness. See the [device tree guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-tree.md).
+3. **Multiple sites** — use [read-only mounts](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-mounts.md) with separate grants per source. If descendants show unknown status, check the parent first. Moving a device between locations does not change permissions.
+4. **Optional website** — the [website link](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-cloud-link.md) is off by default. It needs an always-on client and a compatible account site, which has not launched publicly. Uploads may lag. Sharing light readings gives read access only. Each wake or sampling command requires local permission and fresh owner verification.

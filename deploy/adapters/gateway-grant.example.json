@@ -1,0 +1,20 @@
+{
+  "listenPort": 18767,
+  "adapters": [
+    {
+      "id": "workshop",
+      "kind": "gateway",
+      "enabled": false,
+      "signals": [
+        {
+          "deviceId": "ext-workshop-desk",
+          "sensorId": "ambient-01",
+          "signalId": "illuminance",
+          "valueType": "number",
+          "unit": "lx",
+          "staleMilliseconds": 5000
+        }
+      ]
+    }
+  ]
+}

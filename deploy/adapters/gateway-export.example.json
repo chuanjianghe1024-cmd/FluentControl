@@ -1,0 +1,21 @@
+{
+  "gateway": {
+    "url": "http://127.0.0.1:8767/rpc",
+    "tokenFile": "/var/lib/fcs-gateway/gateway.token"
+  },
+  "listenPort": 18769,
+  "exports": [
+    {
+      "peer": "gw-REPLACE_WITH_COLLECTOR_ID",
+      "tokenFile": "/var/lib/fcs-gateway/private/workshop-share.token",
+      "signals": [
+        {
+          "deviceId": "c3-bh1750-REPLACE",
+          "sensorId": "ambient-01",
+          "signalId": "illuminance",
+          "alias": "workshop_lux"
+        }
+      ]
+    }
+  ]
+}

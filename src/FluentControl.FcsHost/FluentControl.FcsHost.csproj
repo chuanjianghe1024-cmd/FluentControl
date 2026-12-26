@@ -7,6 +7,8 @@
   <ItemGroup>
     <Compile Include="../FluentControl.FcsGateway/FcsSubscriptions.cs" Link="FcsSubscriptions.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsAdapters.cs" Link="FcsAdapters.cs" />
+    <Compile Include="../FluentControl.FcsGateway/FcsGatewayTree.cs" Link="FcsGatewayTree.cs" />
+    <Compile Include="../FluentControl.FcsGateway/FcsMounts.cs" Link="FcsMounts.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsManagement.cs" Link="FcsManagement.cs" />
     <EmbeddedResource Include="../../tools/fcs-manager/manager.html" LogicalName="FcsManager.manager.html" />
     <EmbeddedResource Include="../../tools/fcs-manager/manager.js" LogicalName="FcsManager.manager.js" />

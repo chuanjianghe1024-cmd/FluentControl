@@ -1,0 +1,30 @@
+{
+  "mounts": [
+    {
+      "gatewayId": "gw-REPLACE_WITH_EXPORTER_ID",
+      "parentId": "gw-REPLACE_WITH_COLLECTOR_ID",
+      "name": "工作室网关",
+      "location": "工作室 / 一楼",
+      "adapterId": "workshop",
+      "endpoint": {
+        "port": 18767,
+        "tokenFile": "/var/lib/fcs-gateway/adapter-tokens/workshop.token"
+      },
+      "source": {
+        "url": "http://127.0.0.1:18770/mount",
+        "tokenFile": "/var/lib/fcs-gateway/private/workshop-share.token"
+      },
+      "inputs": [
+        {
+          "alias": "workshop_lux",
+          "deviceId": "ext-workshop-desk",
+          "sensorId": "ambient-01",
+          "signalId": "illuminance",
+          "valueType": "number",
+          "unit": "lx",
+          "staleMilliseconds": 5000
+        }
+      ]
+    }
+  ]
+}

@@ -145,9 +145,12 @@ internal sealed record GatewayDevice(string DeviceId, string Ip, string Status,
     double? Lux, DateTimeOffset? LastSampleUtc, DateTimeOffset LastSeenUtc,
     string? UsbPort = null, string? Transport = null);
 
-internal sealed class GatewayRegistry : IDisposable
+internal sealed class GatewayRegistry(string? directory = null) : IDisposable
 {
-    public FcsAdapters Adapters { get; } = new(FcsAdapters.WindowsDirectory);
+    public FcsAdapters Adapters { get; } = new(directory ?? FcsAdapters.WindowsDirectory);
+    public FcsGatewayTree Tree { get; } = new(directory ?? FcsAdapters.WindowsDirectory, "windows");
+    public object[] AllDevices() => Snapshot().Where(d => !FcsAdapters.IsExternal(d.DeviceId)).Cast<object>()
+        .Concat(Adapters.Snapshot()).ToArray();
     public FcsSubscriptions? Subscriptions { get; set; }
     private sealed class Entry
     {
@@ -491,7 +494,14 @@ internal static class GatewayChecks
             """);
         if (!FcsSignalCatalog.Supports(FcsSignalCatalog.ParseUsb(usbHello.RootElement, "sensor-c3"), "ambient-01", "illuminance"))
             throw new InvalidOperationException("USB legacy adapter parsing failed.");
-        using var registry = new GatewayRegistry();
+        var testData = Directory.CreateTempSubdirectory("fcs-registry-");
+        try { TestRegistry(testData.FullName, start); }
+        finally { testData.Delete(recursive: true); }
+    }
+
+    private static void TestRegistry(string directory, DateTimeOffset start)
+    {
+        using var registry = new GatewayRegistry(directory);
         registry.ReportUsb(new[] { new UsbDevice("COM4", "stable-c3") });
         registry.ReportUsbSample(new UsbReading("stable-c3", 48.5, start, "COM4"), "COM4");
         registry.ReportUsb(new[] { new UsbDevice("COM7", "stable-c3") });
@@ -501,6 +511,20 @@ internal static class GatewayChecks
             reconnected[0].Transport != "usb")
             throw new InvalidOperationException("USB device identity or COM-port reattachment failed.");
         using var serial = new FcsUsb();
+        JsonElement Request(object request) => JsonSerializer.SerializeToElement(
+            FcsGatewayCommands.RunAsync(JsonSerializer.Serialize(request), registry, serial, CancellationToken.None)
+                .GetAwaiter().GetResult().Payload);
+        var snapshot = Request(new { operation = "gateway.snapshot" });
+        var gatewayId = snapshot.GetProperty("gateway").GetProperty("gatewayId").GetString();
+        if (gatewayId != File.ReadAllText(Path.Combine(directory, "gateway.id")) ||
+            snapshot.GetProperty("devices")[0].GetProperty("deviceId").GetString() != "stable-c3")
+            throw new InvalidOperationException("Missing root or USB node.");
+        var label = Request(new { operation = "gateway.label",
+            arguments = new { kind = "device", id = "stable-c3", name = "书房", location = "家庭/二层" } });
+        var tree = Request(new { operation = "gateway.snapshot" });
+        if (!label.GetProperty("saved").GetBoolean() || tree.GetProperty("devices")[0].GetProperty("name").GetString() != "书房" ||
+            registry.Snapshot().Single().DeviceId != "stable-c3" || registry.Snapshot().Single().UsbPort != "COM7")
+            throw new InvalidOperationException("Gateway labels must not change device identity or routes.");
         var capabilities = FcsGatewayCommands.RunAsync("{\"operation\":\"capabilities\",\"deviceId\":null,\"port\":\"AUTO\",\"command\":null,\"arguments\":null}",
             registry, serial, CancellationToken.None).GetAwaiter().GetResult();
         var cap = JsonSerializer.SerializeToElement(capabilities.Payload);

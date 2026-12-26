@@ -78,7 +78,7 @@ internal static class FcsGatewayCommands
             var identity = Field(root, "deviceId");
             var arguments = root.TryGetProperty("arguments", out var args) ? args : default;
             if (FcsAdapters.IsExternal(identity) && op != "node.request") throw new InvalidDataException("External resources are read-only.");
-            if (FcsRecovery.Busy && op is not ("recovery.status" or "list" or "status" or "scripts.list" or "manager.capabilities"))
+            if (FcsRecovery.Busy && op is not ("recovery.status" or "list" or "status" or "scripts.list" or "manager.capabilities" or "gateway.snapshot"))
                 return new(new { protocol = Protocol, error = "maintenance" });
             switch (op)
             {
@@ -92,6 +92,10 @@ internal static class FcsGatewayCommands
                     return new(new { protocol = Protocol, recovery = FcsRecovery.Status });
                 case "manager.capabilities":
                     return new(FcsManagement.Capabilities(usb: true, configureNodes: false));
+                case "gateway.snapshot":
+                    return new(registry.Tree.Snapshot(registry.AllDevices(), registry.Subscriptions));
+                case "gateway.label":
+                    return new(registry.Tree.SetLabel(arguments, registry.AllDevices()));
                 case "scripts.list":
                     return new(FcsManagement.Scripts(FcsScripts.DirectoryPath));
                 case "adapters.status":
@@ -123,10 +127,10 @@ internal static class FcsGatewayCommands
                     return new(new { protocol = Protocol, result = frame, transport = via });
                 }
                 case "list":
-                    return new(new { protocol = Protocol, devices = registry.Snapshot().Where(d => !FcsAdapters.IsExternal(d.DeviceId)).Cast<object>().Concat(registry.Adapters.Snapshot()).ToArray() });
+                    return new(new { protocol = Protocol, devices = registry.AllDevices() });
                 case "discover":
                     await registry.DiscoverAsync(cancel);
-                    return new(new { protocol = Protocol, devices = registry.Snapshot().Where(d => !FcsAdapters.IsExternal(d.DeviceId)).Cast<object>().Concat(registry.Adapters.Snapshot()).ToArray() });
+                    return new(new { protocol = Protocol, devices = registry.AllDevices() });
                 case "status":
                     return new(new { protocol = Protocol, running = true, devices = registry.Snapshot().Length });
                 case "capabilities":
