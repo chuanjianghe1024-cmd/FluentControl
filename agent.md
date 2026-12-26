@@ -337,3 +337,13 @@ FcsSubscriptions 是 Windows/Linux 共用实时值入口；FC、脚本、ROS 导
 ## 2026-11-24 C3 无线接入桥预览
 
 FCS 私有固件增加默认关闭的 bridge.configure/status/read 与 ESP-NOW/BTHome 接收。FC 仓库仅增加管理页 USB 配置与可信 Python c3_bridge_adapter，复用 kind=custom、固定 grant、RAM 新鲜度与 subscriptions.read；不改物理清单、不增加 FC 第二个设备管理入口。操作与限额见 docs/fcs-wireless-bridge.md；BTHome 明文来源不是认证身份，管理页暂为 JSON 配置，worker 不自动启停/打包，射频/恢复/持续运行待实测。
+
+## 2026-12-26 FCS 设备树与可选网站连接（未发布）
+
+1. **网关目录。** Windows、Linux 共用 `FcsGatewayTree` 和 `tools/fcs-manager`。`gateway.snapshot` 读取已有主机缓存和进程指标，`gateway.label` 只修改本机标签。保持 `list`、`subscriptions.read` 和 FC 的勾选入口不变。Linux 管理请求须用独立管理凭据。接口与维护见[设备树](docs/fcs-gateway-tree.md)。
+2. **C3 单板。** 配套固件提供可信 LAN 的 HTTP 只读页面。FC 仓库只在节点声明支持时按需读取 `node.request` 的 `gateway.snapshot`，不将其加入定时采集。两种同名快照必须按操作层区分。USB 配网、插件与重装仍在 Windows。CH552 不新增能力。
+3. **只读挂载。** `gateway_mount.py` 的导出与接收端分别授权，复用适配器 `kind=gateway` 与原有订阅。禁止再次导出 `ext-` 设备。[部署和撤销示例](docs/fcs-gateway-mounts.md)与 OPC UA 的独立挂载机制分开维护。
+4. **配对与远程动作。** [网站连接程序](docs/fcs-cloud-link.md)由用户在主机上单独运行，绑定一个物理设备和一位所有者。上传和动作默认关闭。每次动作需本地允许并验证所有者的通行密钥断言。唤醒限定预设的本地目标，采样写入仅 Windows USB。配套账户网站独立维护，未上线。本仓库不包含网站代码、账户数据库或凭据。
+5. **共享与分组。** 管理页支持接入树、多级挂载和位置分组，每个来源独立授权，根以下最多四层。网站预览按链接向指定账户只读分享最新有效光照、接收时间、别名、位置和在线状态。撤销由所有者执行。共享、位置与树的层级均不转授控制权限，云端读数允许延迟。
+
+回归检查包括 `scripts/test-fcs-host.py`、`scripts/test-fcs-manager.py`、`tests/fcs-manager/`、`tests/fcs-adapters/test_gateway_mount.py` 和 `tests/fcs-adapters/test_cloud_link.py`。实机和发布验收须分别记录 C3 内存与采样、USB 修改与断连、WoL 是否真实开机、跨主机断网和撤权、NAS/Pi 常驻资源、真实浏览器所有者配对及跨账户拒绝。不要以 HTTP 环回、模拟凭据、构建或 CI 通过代替验收。

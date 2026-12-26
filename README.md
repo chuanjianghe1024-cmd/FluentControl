@@ -286,3 +286,9 @@ The Gateway development preview adds read-only SocketCAN and explicit ROS 2 topi
 可选 ESP-NOW 小节点与 BTHome v2 广播经 C3 桥接 Wi-Fi，复用 Gateway 授权目录和统一订阅；FC 继续勾选信号。配套固件、USB 配对、可信 worker、协议子集、运行步骤与实机验收边界见 [无线接入桥指南](docs/fcs-wireless-bridge.md)。这是未发行预览，无自动云上传/共享，尚未捆绑 worker 或完成射频验收。
 
 An optional C3 bridge imports paired ESP-NOW nodes and selected BTHome v2 broadcasts into existing Gateway grants/subscriptions. See the [setup guide](docs/fcs-wireless-bridge.md) for matching firmware, USB provisioning, trusted worker setup and limitations. This unreleased preview does not imply RF acceptance, automatic worker packaging or cloud/sharing activation.
+
+### FCS 设备树与可选共享 / FCS device tree and optional sharing
+
+开发版可在 Windows / Linux 的[网关管理页](docs/fcs-gateway-tree.md)查看主机占用，按接入关系或位置找设备。单块兼容 C3 可在可信局域网独立显示光照和健康状态。FC 继续勾选信号。[跨网关只读挂载](docs/fcs-gateway-mounts.md)和[网站配对](docs/fcs-cloud-link.md)均需单独授权和常驻进程。向其他账号分享光照不会授予控制权。网站功能尚未上线，实机验证待完成。
+
+The [Windows/Linux Gateway manager](docs/fcs-gateway-tree.md) shows process usage and groups devices by connection or location. A compatible C3 can display light and health on a trusted LAN by itself. FC subscribes to selected signals. [Read-only mounts](docs/fcs-gateway-mounts.md) and [website pairing](docs/fcs-cloud-link.md) require separate permissions and running host processes. Sharing light readings grants no control. This preview is pending hardware validation and website deployment.

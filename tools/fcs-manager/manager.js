@@ -22,6 +22,7 @@ function controls() {
     for (const id of ['scan','refresh','scripts','add-node','disconnect','edit-label','load-sensors','read-health','load-scripts'])
         $(id).disabled = !host || working || (!reachable && !['refresh','disconnect'].includes(id));
     $('recover').disabled = !host?.capabilities.recovery || !reachable || working;
+    $('remove-node').disabled = !host?.capabilities.nodeConfiguration || !reachable || working || !selected || selected.transport==='adapter';
     $('add-node').hidden = !host?.capabilities.nodeConfiguration;
     $('disconnect').hidden = !host;
     for (const b of document.querySelectorAll('.manage-device')) b.disabled = !reachable || working;

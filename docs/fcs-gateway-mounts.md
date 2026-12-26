@@ -43,7 +43,7 @@ PY
 
 ### 2. B 只导出选中的信号
 
-在 B 将 [导出示例](../deploy/adapters/gateway-export.example.json) 复制为 `$FCS_DATA/private/export.json`，替换整个 `peer` 占位值为 A 的网关 ID、`deviceId` 为 B 上真实 C3 的设备 ID。每条信号的别名在此授权中唯一。同一设备、传感器、信号组合仅填写一次。
+在 B 将 [导出示例](../deploy/adapters/gateway-export.example.json) 复制为 `$FCS_DATA/private/export.json`，替换整个 `peer` 占位值为 A 的网关 ID、`deviceId` 为 B 上真实 C3 的设备 ID。每条信号的别名在此授权中唯一。同一来源可使用多个别名，导出进程会合并重复的订阅请求。
 
 ```sh
 python3 tools/gateway-adapters/gateway_mount.py export "$FCS_DATA" "$FCS_DATA/private/export.json"
@@ -95,4 +95,3 @@ python3 tools/gateway-adapters/gateway_mount.py collect "$FCS_DATA" "$FCS_DATA/p
 ## English
 
 Run `export` on the source B and `collect` on A. Each peer needs an explicit read grant, a separate random token and an independent path over authenticated HTTPS or an SSH tunnel. Export only selected local signals under aliases. Keep Gateway credentials local and match each collector input to A's enabled `gateway` adapter grant, including its expiry. Tree placement gates reachability, never permissions. Indirect exports of `ext-` resources are disabled. Stop and restart affected workers when revoking access. Test expiry, disconnects, reconnection and revocation before relying on hardware.
-
