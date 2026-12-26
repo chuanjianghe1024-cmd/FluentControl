@@ -34,14 +34,49 @@ internal static class HostChecks
             Check(first.GetProperty("receivedAtUtc").TryGetDateTimeOffset(out _));
             try { host.Node("test-node", "sampling.set", JsonSerializer.SerializeToElement(new { sensorId = "ambient-01", enabled = true, intervalMs = 1000 })); throw new Exception("Write exposed"); }
             catch (InvalidDataException) { }
+            Check(handler.GatewayRequests == 0); // No dashboard requests during normal acquisition.
+            var detail = JsonSerializer.SerializeToElement(await host.ReadGatewayAsync("test-node", default, default));
+            Check(handler.GatewayRequests == 1 && detail.GetProperty("result").GetProperty("extensions")
+                .GetProperty("fcs.gateway").GetProperty("role").GetString() == "gateway");
+            var tree = JsonSerializer.SerializeToElement(host.Tree.Snapshot(host.Snapshot(), host.Subscriptions));
+            var gateway = tree.GetProperty("gateway");
+            var identity = gateway.GetProperty("gatewayId").GetString();
+            Check(identity == File.ReadAllText(Path.Combine(directory, "gateway.id")));
+            Check(gateway.GetProperty("workingSetBytes").GetInt64() > 0 && gateway.GetProperty("onlineDevices").GetInt32() == 1);
+            Check(gateway.GetProperty("cpuPercent").ValueKind == JsonValueKind.Null);
+            host.Tree.SetLabel(JsonSerializer.SerializeToElement(new { kind = "gateway", id = identity,
+                name = "家庭", location = "弱电箱" }), host.Snapshot());
+            host.Tree.SetLabel(JsonSerializer.SerializeToElement(new { kind = "device", id = "test-node",
+                name = "灯光", location = "书房" }), host.Snapshot());
             handler.WrongIdentity = true;
             await Task.Delay(1300);
             try { host.Node("test-node", "data.read", args.RootElement); throw new Exception("Stale data exposed"); } catch (IOException) { }
+            var updated = JsonSerializer.SerializeToElement(host.Tree.Snapshot(host.Snapshot(), host.Subscriptions));
+            Check(updated.GetProperty("gateway").GetProperty("cpuPercent").GetDouble() is >= 0 and <= 100);
+            Check(updated.GetProperty("gateway").GetProperty("onlineDevices").GetInt32() == 0);
+            try { await host.ReadGatewayAsync("test-node", default, default); throw new Exception("Served stale diagnostics"); }
+            catch (IOException) { }
             lifetime.Cancel(); await loop;
             var history = new HostHistory(directory); Check(history.Read("test-node").Length > 0);
             using var restarted = new GatewayHost(new HostConfig { Nodes = [new("test-node", "192.168.1.8")] }, directory);
             try { restarted.Node("test-node", "data.read", args.RootElement); throw new Exception("History restored as live"); } catch (IOException) { }
             restarted.SaveNode("test-node", "192.168.1.9");
+            var restored = JsonSerializer.SerializeToElement(restarted.Tree.Snapshot(restarted.Snapshot(), restarted.Subscriptions));
+            Check(restored.GetProperty("gateway").GetProperty("gatewayId").GetString() == identity);
+            Check(restored.GetProperty("gateway").GetProperty("name").GetString() == "家庭");
+            Check(restored.GetProperty("devices")[0].GetProperty("location").GetString() == "书房");
+            var labels = Path.Combine(directory, "labels.json");
+            File.WriteAllText(labels, "{damaged");
+            var degraded = JsonSerializer.SerializeToElement(restarted.Tree.Snapshot(restarted.Snapshot(), restarted.Subscriptions));
+            Check(!degraded.GetProperty("labelsAvailable").GetBoolean());
+            try
+            {
+                restarted.Tree.SetLabel(JsonSerializer.SerializeToElement(new { kind = "device", id = "test-node",
+                    name = "ignored", location = "" }), restarted.Snapshot());
+                throw new Exception("Damaged labels overwritten");
+            }
+            catch (JsonException) { }
+            Check(File.ReadAllText(labels) == "{damaged");
             var saved = JsonSerializer.Deserialize<HostConfig>(File.ReadAllText(Path.Combine(directory, "nodes.json")))!;
             Check(saved.Nodes.Single().Ip == "192.168.1.9");
             try { restarted.SaveNode("bad", "127.0.0.1"); throw new Exception("Accepted loopback node"); } catch (InvalidDataException) { }
@@ -73,12 +108,17 @@ internal static class HostChecks
     {
         public readonly TaskCompletionSource Read = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool WrongIdentity;
-        public int Requests;
+        public int Requests, GatewayRequests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
             Interlocked.Increment(ref Requests);
             var root = new Dictionary<string, object> { ["protocol"] = "fcs-node/2", ["deviceId"] = WrongIdentity ? "other" : "test-node", ["ok"] = true };
             if (request.RequestUri!.AbsolutePath == "/v2/operations") root["operations"] = FcsNode.Routes.Keys.Select(id => new { id, state = "available", access = "read", transports = new[] { "lan" } });
+            if (request.RequestUri.AbsolutePath == "/v2/gateway")
+            {
+                Interlocked.Increment(ref GatewayRequests);
+                root["extensions"] = new Dictionary<string, object> { ["fcs.gateway"] = new { role = "gateway" } };
+            }
             if (request.RequestUri.AbsolutePath == "/v2/data")
             { root["data"] = new[] { new { sensorId = "ambient-01", signalId = "illuminance", value = 42, unit = "lx", valueType = "number", valid = true, fresh = true } }; Read.TrySetResult(); }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(root)) });

@@ -7,12 +7,13 @@ internal static class FcsNode
         id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     public static readonly string[] Operations = { "node.info", "sensors.list", "operations.list",
         "data.read", "sampling.get", "sampling.set", "cache.read", "plugin.list", "storage.get", "plugin.begin", "plugin.chunk", "plugin.commit", "plugin.abort",
-        "plugin.configure", "plugin.remove", "plugin.rollback", "plugin.recover", "plugin.run", "rules.list", "rules.set", "bridge.status", "bridge.configure" };
+        "plugin.configure", "plugin.remove", "plugin.rollback", "plugin.recover", "plugin.run", "rules.list", "rules.set", "bridge.status", "bridge.configure", "gateway.snapshot" };
     public static bool IsWrite(string op) => op is "sampling.set" or "plugin.begin" or "plugin.chunk" or "plugin.commit" or "plugin.abort"
         or "plugin.configure" or "plugin.remove" or "plugin.rollback" or "plugin.recover" or "plugin.run" or "rules.set" or "bridge.configure";
     public static readonly Dictionary<string, string> Routes = new()
     { ["node.info"] = "/v2/node", ["sensors.list"] = "/v2/sensors", ["operations.list"] = "/v2/operations",
-      ["data.read"] = "/v2/data", ["sampling.get"] = "/v2/sampling", ["bridge.status"] = "/v2/bridge/status" };
+      ["data.read"] = "/v2/data", ["sampling.get"] = "/v2/sampling", ["bridge.status"] = "/v2/bridge/status",
+      ["gateway.snapshot"] = "/v2/gateway" };
     public static JsonElement Arguments(string op, JsonElement args)
     {
         if (!Operations.Contains(op)) throw new InvalidDataException("Unsupported node operation.");

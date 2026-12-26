@@ -24,6 +24,16 @@ try:
     assert status==200 and capabilities['managerVersion']==1
     assert capabilities['capabilities']['usbManagement'] and capabilities['capabilities']['recovery']
     assert not capabilities['capabilities']['nodeConfiguration']
+    assert capabilities['capabilities']['gatewayTree']
+    tree=b'{"operation":"gateway.snapshot"}'
+    assert fetch('/rpc',tree)[0]==403
+    assert fetch('/rpc',b'{"operation":"gateway.label","arguments":{}}')[0]==403
+    status,data=fetch('/rpc',tree,{'Authorization':'Bearer '+token,'Origin':base.rstrip('/')})
+    state=json.loads(data)
+    assert status==200 and state['gateway']['gatewayId'].startswith('gw-')
+    assert state['gateway']['platform']=='windows' and state['gateway']['workingSetBytes']>0
+    assert state['gateway']['totalDevices']==len(state['devices'])
+    assert token not in data.decode()
     assert fetch('/rpc',b'{"operation":"nodes.save","deviceId":"unknown","ip":"192.168.1.2"}',{'Authorization':'Bearer '+token})[0]==400
     assert fetch('/rpc',b'{"operation":"shutdown"}',{'Authorization':'Bearer '+token})[0]==400
     assert fetch('/package',b'not a recovery zip',{'Authorization':'Bearer '+token})[0]==400

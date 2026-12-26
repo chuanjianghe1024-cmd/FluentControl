@@ -23,6 +23,16 @@ try
     FcsNode.Arguments("bridge.configure", settings);
     Reject(() => FcsNode.Arguments("bridge.configure", JsonSerializer.SerializeToElement(new { })), "bridge configuration cannot omit its object");
     Reject(() => FcsNode.Arguments("bridge.configure", JsonSerializer.SerializeToElement(new { configuration = "code" })), "bridge configuration cannot carry executable text");
+    Check(!FcsNode.IsWrite("gateway.snapshot") && FcsNode.Routes["gateway.snapshot"] == "/v2/gateway", "gateway-lite route is read-only");
+    Reject(() => FcsNode.Arguments("gateway.snapshot", JsonSerializer.SerializeToElement(new { url = "http://elsewhere" })),
+        "gateway-lite route accepts no caller parameters");
+    var mount = Load("mounted", Grant("site", Signal("ext-site-office", "illuminance")) with { Kind = "gateway" });
+    var remote = JsonSerializer.SerializeToElement(mount.Snapshot())[0];
+    Check(remote.GetProperty("adapterId").GetString() == "site" && remote.GetProperty("adapterKind").GetString() == "gateway",
+        "mounted resources use the grant owner for topology");
+    Reject(() => mount.Node("ext-site-office", "gateway.snapshot", default), "mounted signal does not grant upstream diagnostics");
+    Reject(() => mount.Node("ext-site-office", "sampling.set", JsonSerializer.SerializeToElement(new { sensorId = "ambient", enabled = true, intervalMs = 200 })),
+        "gateway adapter grants no upstream configuration rights");
     var a = Grant("a", Signal("ext-a-b-main", "first"));
     var b = Grant("a-b", Signal("ext-a-b-main", "second"));
     foreach (var (name, grants) in new[] { ("forward", new[] { a, b }), ("reverse", new[] { b, a }) })

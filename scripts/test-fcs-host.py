@@ -81,6 +81,36 @@ with tempfile.TemporaryDirectory(prefix="fcs-host-") as folder:
             assert config["Nodes"] == [{"DeviceId": "manual-c3", "Ip": "192.168.1.250"}]
             status, body = call(b'{"operation":"list"}', token)
             assert status == 200 and body["devices"][0]["deviceId"] == "manual-c3"
+            tree = b'{"operation":"gateway.snapshot"}'
+            detail = b'{"operation":"node.request","command":"gateway.snapshot","deviceId":"manual-c3"}'
+            assert call(tree)[0] == 401 and call(tree, token)[0] == 403
+            assert call(detail, token)[0] == 403
+            assert call(tree, manager_token, "https://evil.example")[0] == 403
+            status, snapshot = call(tree, manager_token, base)
+            assert status == 200 and snapshot["labelsAvailable"] and not snapshot["mounts"]
+            gateway = snapshot["gateway"]
+            assert gateway["gatewayId"] == (Path(folder) / "gateway.id").read_text()
+            assert gateway["workingSetBytes"] > 0 and gateway["totalDevices"] == 1
+            assert gateway["subscriptionSignals"] == gateway["subscriptionDevices"] == 0
+            assert token not in json.dumps(snapshot) and manager_token not in json.dumps(snapshot)
+
+            def label(**patch):
+                args = dict(kind="device", id="manual-c3", name=" 测试光照 ", location="书房")
+                args.update(patch)
+                return json.dumps({"operation": "gateway.label", "arguments": args}).encode()
+
+            assert call(label(), token)[0] == 403
+            assert call(label(), manager_token, "https://evil.example")[0] == 403
+            for invalid in [label(id="absent"), label(kind="gateway"), label(name="a" * 65), label(location="a" * 129),
+                            label(location="bad\nvalue"), label(name=None), label(ip="192.168.1.77"), label(kind="mounted")]:
+                assert call(invalid, manager_token, base)[0] == 400
+            assert call(label(), manager_token, base)[1]["saved"]
+            assert call(label(kind="gateway", id=gateway["gatewayId"], name="家庭网关"), manager_token, base)[1]["saved"]
+            updated = call(tree, manager_token, base)[1]
+            assert updated["gateway"]["name"] == "家庭网关" and updated["devices"][0]["name"] == "测试光照"
+            assert "location" not in call(b'{"operation":"list"}', token)[1]["devices"][0]
+            assert call(label(name="", location=""), manager_token, base)[1]["saved"]
+            assert call(tree, manager_token, base)[1]["devices"][0]["location"] == ""
             for ip in ["127.0.0.1", "8.8.8.8", "http://192.168.1.1", "169.254.169.254"]:
                 assert call(json.dumps({"operation": "nodes.save", "deviceId": "bad", "ip": ip}).encode(), manager_token)[0] == 400
             assert call(b'{"operation":"scripts.list"}', manager_token)[0] == 200

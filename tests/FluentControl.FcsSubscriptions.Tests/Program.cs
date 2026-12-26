@@ -34,6 +34,7 @@ try
     var both = new[] { key, new { deviceId = "c3-test", sensorId = "ambient", signalId = "other" } };
     var simultaneous = await Task.WhenAll(Read(hub, Args(signals: both)), Read(hub, Args(signals: both)));
     Check(calls <= 2 && simultaneous.All(r => r.GetProperty("samples").GetArrayLength() == 2), "multiple clients and signals share device acquisition");
+    Check(hub.Counts() == (2, 1), "shared leases count selected signals and unique devices, not duplicate subscribers");
     var initial = await Read(hub, Args()); var cursor = initial.GetProperty("cursor").GetString();
     var unchanged = await Read(hub, Args(cursor, 100));
     Check(!unchanged.GetProperty("changed").GetBoolean() && Sample(unchanged).GetProperty("value").GetDouble() == 42,
@@ -81,6 +82,7 @@ var leased = new FcsSubscriptions((id, ct) => { Interlocked.Increment(ref idleCa
 using var leaseLife = new CancellationTokenSource(); var leaseRun = leased.RunAsync(leaseLife.Token);
 await Read(leased, Args(wait: 200)); await Task.Delay(450); int stopped = idleCalls; await Task.Delay(150);
 Check(idleCalls == stopped, "expired consumer lease stops device acquisition");
+Check(leased.Counts() == (0, 0), "inspecting the gateway does not renew an expired lease");
 leaseLife.Cancel(); await leaseRun;
 
 var slow = new FcsSubscriptions(async (id, ct) => {

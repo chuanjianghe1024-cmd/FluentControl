@@ -90,8 +90,10 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             throw new InvalidDataException("Invalid request.");
         string Field(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
         var op = Field("operation"); var id = Field("deviceId");
-        if ((op is "manager.capabilities" or "nodes.save" or "nodes.remove" or "scripts.list" or "adapters.status") && !manager)
-            return Results.StatusCode(403);
+        var nodeSnapshot = op == "node.request" && Field("command") == "gateway.snapshot";
+        var managerOnly = op is "manager.capabilities" or "nodes.save" or "nodes.remove" or "scripts.list" or
+            "adapters.status" or "gateway.snapshot" or "gateway.label";
+        if (!manager && (managerOnly || nodeSnapshot)) return Results.StatusCode(403);
         if (op == "discover" && manager) await host.ScanAsync(deadline.Token);
         if (op == "subscriptions.read")
         {
@@ -101,6 +103,10 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
         }
         object result = op switch {
             "manager.capabilities" => FcsManagement.Capabilities(usb: false, configureNodes: true),
+            "gateway.snapshot" => host.Tree.Snapshot(host.Snapshot(), host.Subscriptions),
+            "gateway.label" => host.Tree.SetLabel(root.GetProperty("arguments"), host.Snapshot()),
+            "node.request" when nodeSnapshot && FcsNode.ValidId(id) =>
+                await host.ReadGatewayAsync(id, root.TryGetProperty("arguments", out var snapshotArgs) ? snapshotArgs : default, deadline.Token),
             "scripts.list" => FcsManagement.Scripts(Path.Combine(directory, "scripts")),
             "adapters.status" => host.Adapters.Status(),
             "nodes.save" => host.SaveNode(id, Field("ip")),
@@ -113,7 +119,7 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
         context.Response.Headers.CacheControl = "no-store";
         return Results.Json(result);
     }
-    catch (Exception e) when (e is InvalidDataException or IOException or JsonException or InvalidOperationException or KeyNotFoundException or OperationCanceledException or System.Net.Sockets.SocketException or UnauthorizedAccessException)
+    catch (Exception e) when (e is InvalidDataException or IOException or JsonException or InvalidOperationException or KeyNotFoundException or OperationCanceledException or System.Net.Sockets.SocketException or UnauthorizedAccessException or HttpRequestException)
     { return Results.Json(new { protocol = "fcs-gateway/1", error = "unavailable_or_unsupported" }, statusCode: 400); }
 }).RequireRateLimiting("rpc");
 await app.RunAsync();

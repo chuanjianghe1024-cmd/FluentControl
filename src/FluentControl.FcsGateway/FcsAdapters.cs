@@ -67,7 +67,7 @@ internal sealed class FcsAdapters
         foreach (var grant in config.Adapters)
         {
             if (grant is null || !FcsNode.ValidId(grant.Id) || grant.Id.Length > 32 || !ids.Add(grant.Id) ||
-                grant.Kind is not ("ros2" or "socketcan" or "opcua" or "custom") || grant.Signals is null || grant.Signals.Length is < 1 or > 64)
+                grant.Kind is not ("ros2" or "socketcan" or "opcua" or "custom" or "gateway") || grant.Signals is null || grant.Signals.Length is < 1 or > 64)
                 throw new InvalidDataException("Invalid adapter grant.");
             var keys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var signal in grant.Signals)
@@ -171,7 +171,7 @@ internal sealed class FcsAdapters
         lock (gate) return owners.Keys.Order().Select(id => (object)new { deviceId = id, ip = "", usbPort = (string?)null,
             status = signals.Values.Any(s => s.DeviceId == id && Fresh(s)) ? "online" : "offline", lux = (double?)null,
             lastSampleUtc = samples.Where(s => s.Key.StartsWith(id + "/", StringComparison.Ordinal)).Select(s => (DateTimeOffset?)s.Value.ReceivedAtUtc).Max(),
-            transport = "adapter", adapterKind = producers[owners[id]].Grant.Kind }).ToArray();
+            transport = "adapter", adapterId = owners[id], adapterKind = producers[owners[id]].Grant.Kind }).ToArray();
     }
     public object Status()
     {

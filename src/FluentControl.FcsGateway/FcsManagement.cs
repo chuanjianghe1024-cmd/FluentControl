@@ -9,7 +9,7 @@ internal static class FcsManagement
         protocol = "fcs-gateway/1", managerVersion = 1,
         platform = usb ? "windows" : "linux-host",
         capabilities = new { usbDiscovery = usb, usbManagement = usb, recovery = usb,
-            lanDiscovery = true, nodeConfiguration = configureNodes, scriptsList = true },
+            gatewayTree = true, lanDiscovery = true, nodeConfiguration = configureNodes, scriptsList = true },
         scriptCommand = usb ? "FluentControl.FcsGateway.exe" : "./FluentControl.FcsHost",
         limitations = usb
             ? "设备管理和重装需要将 USB 接到此 Windows 网关。"
