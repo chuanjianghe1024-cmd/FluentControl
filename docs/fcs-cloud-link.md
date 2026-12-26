@@ -21,13 +21,13 @@ python tools/gateway-adapters/cloud_link.py init "$HOME/.fcs-link" --origin http
 ```
 
 3. `init` 离线创建 `link.json` 和 `link.token`，只显示一行认领码。登录可信站点的本人账户，打开 `/fcs` 的“认领设备”，输入认领码、显示名称与位置分组，再按提示登记并验证支持 ES256 的通行密钥。将认领码视作一次性密码，避免录屏或粘贴到工单。**不要上传令牌、配置目录或 Gateway 凭据。**
-4. 回到本机执行配对。独立核对网页和本机显示的账户 ID 及所有者公钥 SHA-256 指纹，完全相同后输入网页上全部 64 位十六进制字符。指纹不同、账号不对或网站来源可疑时按 Ctrl+C 取消。
+4. 在认领后 24 小时内回到本机执行配对。独立核对网页和本机显示的账户 ID 及所有者公钥 SHA-256 指纹，完全相同后输入网页上全部 64 位十六进制字符。指纹不同、账号不对或网站来源可疑时按 Ctrl+C 取消。
 
 ```sh
 python tools/gateway-adapters/cloud_link.py pair "$HOME/.fcs-link"
 ```
 
-成功后 `owner.json` 固定公钥、账户、来源、设备 ID 和凭据摘要。重复配对不会覆盖它。Linux 要求配置、令牌和绑定文件归当前用户，文件权限 0600，目录权限 0700。Windows 请使用私有本地目录并检查 ACL。不要同步到共享磁盘、云盘或版本库。
+核对通过后，客户端把账户 ID 和公钥指纹发给网站确认。仅在收到成功回执后才写入 `owner.json`，固定公钥、账户、来源、设备 ID 和凭据摘要。未收到回执且没有生成 `owner.json` 时，请在确认网站与账户无误后重新运行 `pair`。已完成配对的设备可以稍后再授权并运行，未确认的认领超过一天后可能被清理。重复配对不会覆盖它。Linux 要求配置、令牌和绑定文件归当前用户，文件权限 0600，目录权限 0700。Windows 请使用私有本地目录并检查 ACL。不要同步到共享磁盘、云盘或版本库。
 
 ## 按需授权和运行
 
@@ -67,9 +67,9 @@ python tools/gateway-adapters/cloud_link.py run "$HOME/.fcs-link"
 ## 数据边界与故障行为
 
 - 云端请求只向指定 HTTPS 来源的 `/api/fcs/link` 发送 POST，校验证书，忽略代理环境变量，不跟随重定向。认领码由随机 UUID 和令牌文本的 SHA-256 摘要组成。客户端在 HTTPS 请求头中以 Bearer 方式向所选网站提交原始专用令牌。网站可以看到客户端公网地址和连接时间。
-- 正常约每两秒轮询一次，每次附上本机固定的账户 ID 和公钥指纹。网站在接收样本前校验两者。首次确认所有者后，开启共享才会在后续轮询中附加 `value`（lx）、`ageMs` 和 `sequence`。跳过重复、过期、无效或超过 60 秒的读数。设备 ID、局域网地址、MAC、历史记录、插件及其他传感器数据不在采样载荷内。掉线不缓存补传，云端显示可能延迟或缺样。需要实时控制请继续用本地订阅。
-- 网站只展示最近一天内最后一条样本，并由清理任务移除过期数据。关闭遥测后，上一条读数在到期前仍可能可见。只读共享会向指定账户开放名称、位置分组、连接状态和最近读数。请使用不暴露真实住址的分组名。撤回授权无法收回对方已经保存的记录。
-- 云端传递命令，本机依据固定的所有者公钥独立校验 [WebAuthn 断言](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion)。要求准确的网站来源、RP 域名、用户在场及用户验证标志。签名挑战绑定链接 ID、所有者 ID、本机随机数、动作和参数。随机数只存于内存，最长 60 秒，收到命令后在执行前作废。连接失败或连续会话中断时更换随机数。
+- 正常约每五秒轮询一次，失败后退避至最多 120 秒，每次附上本机固定的账户 ID 和公钥指纹。网站在接收样本前校验两者。首次确认所有者后，开启共享才会在后续轮询中附加 `value`（lx）、`ageMs` 和 `sequence`。跳过重复、过期、无效或超过 60 秒的读数。设备 ID、局域网地址、MAC、历史记录、插件及其他传感器数据不在采样载荷内。掉线不缓存补传，云端显示可能延迟或缺样。需要实时控制请继续用本地订阅。
+- 网站只展示最近一天内最后一条样本，并由清理任务移除过期数据。关闭遥测后，上一条读数在到期前仍可能可见。只读共享会向指定账户开放网站链接编号、所有者账户 ID、名称、位置分组、连接状态和最近读数。请使用不暴露真实住址的分组名。撤回授权无法收回对方已经保存的记录。
+- 云端传递命令，本机依据固定的所有者公钥独立校验 [WebAuthn 断言](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion)。要求准确的网站来源、RP 域名、用户在场及用户验证标志。签名挑战绑定链接 ID、所有者 ID、本机随机数、动作、参数和本次命令的唯一 UUID。即使短时间内再次申请相同操作也要重新验证。随机数只存于内存，最长 60 秒，收到命令后在执行前作废。连接失败或连续会话中断时更换随机数。
 - 这套机制仍依赖配对时的网站和账户可信、浏览器页面正确展示待签动作、本机账户及程序未被篡改。通行密钥验证本身不能保证网页将实际动作如实展示。不要批准意外弹出的验证。局域网唤醒报文本身无账户验证，请在受控私网使用。网站能读取自愿上传的数据，服务端保留与删除策略由该站点管理。
 
 ## English quick start
@@ -77,8 +77,14 @@ python tools/gateway-adapters/cloud_link.py run "$HOME/.fcs-link"
 This optional preview runs on a separate, always-on host. It requires the matching HTTPS account site, a user-verifying ES256 passkey and Python 3.10+ with `cryptography`. FC and standalone C3 firmware do not start the link. Keep the directory private and outside source control. Run the commands above from the source root with your actual origin and physical C3 ID.
 
 1. `init` creates local credentials offline. Enter only the one-use claim code on your trusted account page. Keep all token files private.
-2. Run `pair`, compare both SHA-256 fingerprints, then enter the full fingerprint from the account page. The owner key and binding are pinned locally.
+2. Run `pair` within 24 hours. Compare the account IDs and SHA-256 fingerprints, then enter the full fingerprint from the account page. The owner key and binding are pinned locally only after the site confirms the account and key digest. Enable actions later if desired.
 3. Edit only the policy settings in `link.json`. The default policy enables nothing. Allow `wol.send` for one locally specified desktop, `sampling.set` for the paired USB C3 through the same user's Windows Gateway, or enable opt-in BH1750 telemetry with the local Gateway. Linux uses its loopback reader token for telemetry.
-4. Start `run`. Review each action and value before authenticating. The site allows up to 30 seconds for confirmation and delivery. A sent packet does not confirm a successful wake. Check the device if a result is unknown. Commands are never retried. Stop with Ctrl+C, revoke the old binding on the site and use a fresh directory for replacement credentials.
+4. Start `run`. Review each action and value before authenticating. The site allows up to 30 seconds for confirmation and delivery. Each command has a unique ID covered by the signature, even for repeated actions. A sent packet does not confirm a successful wake. Check the device if a result is unknown. Commands are never retried. Stop with Ctrl+C, revoke the old binding on the site and use a fresh directory for replacement credentials.
 
 The link verifies the pinned owner's assertion locally. It still depends on the integrity of the website's action display and the local account. The site receives the dedicated bearer token via HTTPS and can read any shared lux samples. The latest reading remains visible for up to one day, including to permitted readers, even after telemetry stops. No inbound management port is required.
+
+### Cloudflare
+
+网站页面、账户验证、设备接口和每 5 分钟的过期清理可在同一个 Cloudflare Worker 运行。数据库沿用站点的 PostgreSQL，Hyperdrive 必须关闭查询缓存。正常情况下，每台常在线设备每天约 17,280 次心跳，每次走一条数据库调用。配对、控制、网页请求、定时清理另计。请按实际套餐和站点其他流量预留配额。
+
+The website, device endpoints and five-minute cleanup job use a single Cloudflare Worker with the site's PostgreSQL database behind uncached Hyperdrive. The local link initiates outbound HTTPS requests every five seconds, backing off to at most 120 seconds on failure. Budget for 17,280 heartbeats per continuously connected device per day plus other requests. Keep USB, UDP, local RPC and all device secrets on the local host.

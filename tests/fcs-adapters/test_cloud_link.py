@@ -73,9 +73,13 @@ class LocalPolicy(unittest.TestCase):
 
     def test_challenge_matches_website_vector(self):
         # Produced independently with the website's TypeScript intentChallenge().
-        challenge = link.command_challenge("12345678-1234-4234-8234-123456789abc", "413",
-            "00112233445566778899aabbccddeeff", "sampling.set", "5000")
-        self.assertEqual(challenge, "BaFUcQcX1RjUgnaSRq_cfTGloYqAcm7Fmh74gW3TKBM")
+        args = ("12345678-1234-4234-8234-123456789abc", "413", "00112233445566778899aabbccddeeff",
+                "sampling.set", "5000")
+        challenge = link.command_challenge(*args, "12345678-1234-4234-8234-123456789abd")
+        self.assertEqual(challenge, "OYernrX-9BUDvFQXZbDnjLvkyiePUeONBvvRLmc9Q0w")
+        for bad in (None, "", "12345678-1234-4234-8234-123456789ABC", "12345678-1234-1234-8234-123456789abc"):
+            with self.assertRaises(ValueError):
+                link.command_challenge(*args, bad)
 
     def test_deny_unknown_actions_invalid_targets_and_virtual_ids(self):
         for owner in (1, "", "01", "-42", "2147483648", "1\n2"):
@@ -143,25 +147,43 @@ class OwnerProof(unittest.TestCase):
         self.private = ec.generate_private_key(ec.SECP256R1())
         raw = self.private.public_key().public_bytes(serialization.Encoding.DER,
                                                       serialization.PublicFormat.SubjectPublicKeyInfo)
-        owner = dict(publicKey=link.b64(raw), ownerId="413")
-        with patch.object(self.client, "request", return_value=owner), redirect_stdout(io.StringIO()):
-            with patch("builtins.input", return_value="0"*64), self.assertRaises(ValueError):
-                self.client.pair()
-            self.assertFalse(self.client.pin.exists())
-            with patch("builtins.input", return_value=link.sha(raw).hex()):
-                self.client.pair()
+        self.owner = dict(publicKey=link.b64(raw), ownerId="413")
+        self.digest = hashlib.sha256(raw).hexdigest()
+        with patch.object(link, "post", side_effect=[self.owner, dict(ok=True)]) as post, \
+             patch("builtins.input", return_value=self.digest), redirect_stdout(io.StringIO()):
+            self.client.pair()
+            self.assertEqual([c.args[2] for c in post.call_args_list],
+                [dict(op="pair", id=self.client.id),
+                 dict(op="confirm", id=self.client.id, ownerId="413", keyHash=self.digest)])
         self.client.cfg.update(allow=["wol.send"], desktop=TARGET)
         self.client.activate()
+
+    def test_no_local_pin_without_fingerprint_and_server_confirmation(self):
+        home = self.home.parent / "another"
+        with redirect_stdout(io.StringIO()):
+            link.init(home, ORIGIN, "c3-desk")
+            client = link.Link(home)
+            with patch.object(link, "post", return_value=self.owner) as post, \
+                 patch("builtins.input", return_value="0"*64), self.assertRaises(ValueError):
+                client.pair()
+            post.assert_called_once()
+            self.assertFalse(client.pin.exists())
+            for response in [OSError(), dict(ok=False), dict(ok=1), dict(ok=True, extra=True)]:
+                with patch.object(link, "post", side_effect=[self.owner, response]), \
+                     patch("builtins.input", return_value=self.digest), self.assertRaises((OSError, ValueError)):
+                    client.pair()
+                self.assertFalse(client.pin.exists())
 
     def command(self, *, origin=ORIGIN, host="control.example", nonce=None, flag=5, cross=False, owner="413",
                 value="desktop", action="wol.send", link_id=None, key=None):
         nonce = self.client.nonce if nonce is None else nonce
-        payload = "\n".join(["fcs-control/1", link_id or self.client.id, owner, nonce, action, value]).encode()
+        command_id = str(uuid.uuid4())
+        payload = "\n".join(["fcs-control/1", link_id or self.client.id, owner, nonce, action, value, command_id]).encode()
         data = json.dumps(dict(type="webauthn.get", origin=origin, challenge=link.b64(link.sha(payload)),
                                crossOrigin=cross)).encode()
         auth = link.sha(host.encode()) + bytes([flag]) + bytes(4)
         signature = (key or self.private).sign(auth + link.sha(data), ec.ECDSA(hashes.SHA256()))
-        return dict(id=str(uuid.uuid4()), nonce=nonce, action=action, value=value, clientDataJSON=link.b64(data),
+        return dict(id=command_id, nonce=nonce, action=action, value=value, clientDataJSON=link.b64(data),
                     authenticatorData=link.b64(auth), signature=link.b64(signature))
 
     def run_command(self, cmd):
@@ -223,6 +245,13 @@ class OwnerProof(unittest.TestCase):
             self.assertEqual(self.run_command(command), "rejected")
             self.assertEqual(self.run_command(self.command()), "rejected")
             wol.assert_called_once()
+
+    def test_reprepared_identical_action_in_same_session_requires_new_proof(self):
+        first, newer = self.command(), self.command()
+        self.assertEqual(first["nonce"], newer["nonce"])
+        with patch.object(link, "send_wol") as wol:
+            self.assertEqual(self.run_command(dict(first, id=newer["id"])), "rejected")
+            wol.assert_not_called()
 
     def test_other_keys_origins_flags_or_payloads_fail_closed(self):
         cases = [dict(origin="https://evil.example"), dict(host="other.example"), dict(flag=1), dict(flag=4),

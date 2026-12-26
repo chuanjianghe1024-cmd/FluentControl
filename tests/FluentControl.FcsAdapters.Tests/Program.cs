@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 int passed = 0;
 void Check(bool yes, string name) { if (!yes) throw new Exception(name); Console.WriteLine("PASS " + name); passed++; }
@@ -60,6 +61,37 @@ try
     adapters.Ingest(Frame("a-b", Value(other, 3)));
     Check(Read(first).GetProperty("value").GetInt32() == 1 && Read(sibling).GetProperty("value").GetInt32() == 2 &&
         Read(other).GetProperty("value").GetInt32() == 3, "multiple signals under one owner and separate producers retain authority");
+
+    var mountDirectory = Path.Combine(root, "mounts");
+    var mountPath = Path.Combine(mountDirectory, "mounts-state.json");
+    var parentGrant = Grant("parent", Signal("ext-parent-desk", "lux")) with { Kind = "gateway" };
+    var childGrant = Grant("child", Signal("ext-child-desk", "lux")) with { Kind = "gateway" };
+    var mounted = Load("mounts", parentGrant, childGrant);
+    object Branch(string id, string parent, string status) => new {
+        adapterId = id, gatewayId = "gw-" + id, parentId = "gw-" + parent, name = id, location = "", status };
+    void SaveState(string parent, int offset = 0) => File.WriteAllText(mountPath, JsonSerializer.Serialize(new {
+        root = "gw-local", updatedUtc = DateTimeOffset.UtcNow.AddSeconds(offset),
+        mounts = new[] { Branch("parent", "local", parent), Branch("child", "parent", "online") } }));
+    JsonArray Inventory(FcsAdapters source) => JsonSerializer.SerializeToNode(source.Snapshot(), FcsAdapters.Json)!.AsArray();
+    JsonElement Mounts(JsonArray devices) => JsonSerializer.SerializeToElement(
+        FcsMounts.Read(mountDirectory, "gw-local", devices), FcsAdapters.Json);
+    SaveState("online");
+    var inventory = Inventory(mounted);
+    Check(Mounts(inventory).GetArrayLength() == 2 && inventory.All(d => d!["status"]!.GetValue<string>() == "offline"),
+        "enabled mounts remain visible without first samples");
+    SaveState("offline");
+    inventory = Inventory(mounted);
+    Check(Mounts(inventory)[1].GetProperty("status").GetString() == "unknown" &&
+        inventory.All(d => d!["status"]!.GetValue<string>() == "unknown"), "parent outage invalidates descendant display");
+    SaveState("online", -30);
+    Check(Mounts(Inventory(mounted))[0].GetProperty("status").GetString() == "unknown", "expired route state cannot report online");
+    SaveState("online");
+    inventory = Inventory(Load("mounts", childGrant));
+    var visible = Mounts(inventory);
+    Check(visible.GetArrayLength() == 1 && visible[0].GetProperty("status").GetString() == "unknown" &&
+        inventory[0]!["status"]!.GetValue<string>() == "unknown", "a revoked parent grant cannot enable cached descendants");
+    File.WriteAllText(mountPath, "{");
+    Check(Mounts(Inventory(mounted)).GetArrayLength() == 0, "invalid mount file leaves other inventory readable");
 }
 finally { Directory.Delete(root, true); }
 Console.WriteLine($"{passed} adapter ownership checks passed.");

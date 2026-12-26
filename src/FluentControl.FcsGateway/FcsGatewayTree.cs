@@ -141,6 +141,7 @@ internal sealed class FcsGatewayTree
         }
         var root = labels.GetValueOrDefault(("gateway", gatewayId));
         var rows = DeviceRows(devices);
+        var mounts = FcsMounts.Read(directory, gatewayId, rows);
         int online = 0;
         foreach (var item in rows)
         {
@@ -155,7 +156,7 @@ internal sealed class FcsGatewayTree
         return new
         {
             protocol = Protocol, labelsAvailable, devices = rows,
-            mounts = FcsMounts.Read(directory, gatewayId),
+            mounts,
             gateway = new
             {
                 gatewayId, name = root?.Name ?? "", location = root?.Location ?? "", platform, status = "online",

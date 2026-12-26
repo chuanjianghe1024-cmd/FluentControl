@@ -8,8 +8,9 @@ import math
 import os
 import re
 import ssl
+import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,6 +18,7 @@ from common import Publisher, fields, identity, load, utc
 
 KEY = ("deviceId", "sensorId", "signalId")
 SCHEMA = "fcs-mount/1"
+FAILURES = (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError)
 
 
 def require(check):
@@ -40,8 +42,24 @@ def secret(path):
     return key
 
 
-def post(url, key, body, timeout=3):
+def access_headers(url, path):
+    # Scope Access credentials to one exact origin and the read-only FCS exporter.
+    spec = load(path)
+    fields(spec, ("hostname", "clientId", "clientSecret"))
+    host = spec["hostname"]
+    require(isinstance(host, str) and 1 <= len(host) <= 253
+            and re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}", host))
+    require(url == "https://" + host + "/mount")
+    for field in ("clientId", "clientSecret"):
+        require(isinstance(spec[field], str) and re.fullmatch(r"[A-Za-z0-9._~+/=-]{12,512}", spec[field]))
+    return {"CF-Access-Client-Id": spec["clientId"], "CF-Access-Client-Secret": spec["clientSecret"]}
+
+
+def post(url, key, body, timeout=3, *, access_file=None):
     # Do not inherit proxy settings or follow redirects with a bearer token.
+    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    if access_file is not None:
+        headers.update(access_headers(url, access_file))
     u = urlsplit(url)
     require(u.hostname and not (u.username or u.password or u.fragment or u.query))
     if u.scheme == "https":
@@ -50,8 +68,7 @@ def post(url, key, body, timeout=3):
         require(u.scheme == "http" and u.hostname == "127.0.0.1" and u.port)
         con = http.client.HTTPConnection("127.0.0.1", u.port, timeout=timeout)
     try:
-        con.request("POST", u.path, json.dumps(body, allow_nan=False).encode(),
-                    {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        con.request("POST", u.path, json.dumps(body, allow_nan=False).encode(), headers)
         response = con.getresponse()
         require(response.status == 200)
         raw = response.read(131073)
@@ -103,11 +120,18 @@ def projection(alias, sample):
     return result
 
 
+def local_credentials(directory):
+    files = [directory / "gateway.token", directory / "manager.token"]
+    files.extend((directory / "adapter-tokens").glob("*.token"))
+    return {secret(path) for path in files if path.is_file()}
+
+
 class Export:
-    def __init__(self, config, own):
+    def __init__(self, config, own, directory=None):
         fields(config, ("gateway", "listenPort", "exports"))
         self.own = gateway_id(own)
         self.gateway, self.grants = config["gateway"], {}
+        reserved = local_credentials(directory) if directory is not None else set()
         require(1 <= len(config["exports"]) <= 16)
         for grant in config["exports"]:
             fields(grant, ("peer", "tokenFile", "signals"))
@@ -122,19 +146,45 @@ class Export:
                 require(not row["deviceId"].startswith("ext-") and identifier(row["alias"]) not in seen)
                 seen.add(row["alias"])
             token = secret(grant["tokenFile"])
-            require(all(token != pair[0] for pair in self.grants.values()))
+            require(token not in reserved)
+            reserved.add(token)
             if "tokenFile" in self.gateway:
                 require(token != secret(self.gateway["tokenFile"]))
-            self.grants[peer] = (token, rows)
+            self.grants[peer] = (token, rows, grant["tokenFile"])
 
     def read(self, request, authorization):
         fields(request, ("peer", "source"))
         require(request["source"] == self.own)
-        token, rows = self.grants[gateway_id(request["peer"])]
+        token, rows, path = self.grants[gateway_id(request["peer"])]
         require(hmac.compare_digest("Bearer " + token, authorization))
+        require(secret(path) == token)
         samples = subscriptions(self.gateway, [{k: row[k] for k in KEY} for row in rows])
+        require(secret(path) == token)  # A revoked grant must not finish a slow read.
         return dict(protocol=SCHEMA, gatewayId=self.own,
                     data=[projection(row["alias"], s) for row, s in zip(rows, samples)])
+
+
+class ExportServer(ThreadingHTTPServer):
+    # Do not serialize unrelated peers behind a slow socket or start unlimited threads.
+    def __init__(self, address, handler):
+        self.slots = threading.BoundedSemaphore(16)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -151,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
             require(self.path == "/mount" and 0 < n <= 512)
             payload = self.server.grant.read(json.loads(self.rfile.read(n)), self.headers.get("Authorization", ""))
             raw = json.dumps(payload, allow_nan=False).encode()
-        except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError, http.client.HTTPException):
+        except FAILURES:
             self.send_error(403)
             return
         self.send_response(200)
@@ -171,7 +221,13 @@ class Mount:
             value = cfg[label]
             require(isinstance(value, str) and value.isprintable() and len(value.encode("utf-16-le")) <= limit * 2)
         require(cfg["name"].strip())
-        fields(cfg["source"], ("url", "tokenFile"))
+        fields(cfg["source"], ("url", "tokenFile"), ("accessFile",))
+        self.access = {}
+        if "accessFile" in cfg["source"]:
+            path = cfg["source"]["accessFile"]
+            require(isinstance(path, str) and path)
+            access_headers(cfg["source"]["url"], path)
+            self.access = {"access_file": path}
         require(urlsplit(cfg["source"]["url"]).path == "/mount")
         self.token = secret(cfg["source"]["tokenFile"])
         self.publisher = Publisher(cfg)
@@ -183,21 +239,29 @@ class Mount:
             require(identifier(row["alias"]) not in self.inputs)
             self.inputs[row["alias"]] = row
 
-    def poll(self, reachable=True):
+    def poll(self, reachable=True, cancelled=None):
         status = "unknown"
         try:
             if reachable:
+                require(secret(self.cfg["source"]["tokenFile"]) == self.token)
+                require(secret(self.cfg["endpoint"]["tokenFile"]) == self.publisher.token)
                 started = time.monotonic()
-                response = post(self.cfg["source"]["url"], self.token, dict(peer=self.own, source=self.header["gatewayId"]))
+                response = post(self.cfg["source"]["url"], self.token,
+                                dict(peer=self.own, source=self.header["gatewayId"]), **self.access)
+                require(not cancelled or not cancelled.is_set())
+                require(secret(self.cfg["source"]["tokenFile"]) == self.token)
                 self.consume(response, (time.monotonic() - started) * 1000)
                 status = "online"
-        except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        except FAILURES:
             status = "offline"
         if status != "online":
-            self.last.clear()
             for item in self.inputs.values():
                 self.publisher.put(item, None)
-        self.publisher.flush()
+        try:
+            if self.publisher.flush() is False and status == "online":
+                status = "offline"
+        except FAILURES:
+            status = "offline" if reachable else "unknown"
         return dict(self.header, status=status)
 
     def consume(self, response, transit):
@@ -218,14 +282,22 @@ class Mount:
             require(type(maximum) is int and type(age) is int and 0 <= age <= maximum <= 60000)
             seq, uptime = sample["sequence"], sample["uptimeMs"]
             require(type(seq) is int and type(uptime) is int and seq >= 0 and uptime >= 0)
-            # A destination can expire earlier, never later than the upstream.
-            remaining = min(maximum, item["staleMilliseconds"]) - age - transit
-            if remaining > 0:
-                pending[alias] = ((seq, uptime), value, time.time() - (item["staleMilliseconds"] - remaining) / 1000)
+            # The local adapter has a fixed TTL. Reject a longer one instead of
+            # falsifying the receipt time, which also breaks FC's sample-age gate.
+            require(item["staleMilliseconds"] <= maximum)
+            stamp = (seq, uptime)
+            if age + transit < item["staleMilliseconds"]:
+                pending[alias] = (stamp, value, time.time() - (age + transit) / 1000)
+            else:
+                pending[alias] = (stamp, None, None)
         for alias, (stamp, value, at) in pending.items():
-            if stamp is not None and self.last.get(alias) == stamp:
-                continue
-            self.last[alias] = stamp
+            if stamp is not None:
+                if self.last.get(alias, (None,))[0] == stamp:
+                    # After an outage a repeated counter cannot revive a withdrawn value.
+                    if value is not None and self.last[alias][1] == value:
+                        continue
+                    value = at = None
+                self.last[alias] = (stamp, value)
             self.publisher.put(self.inputs[alias], value, at)
 
 
@@ -245,8 +317,8 @@ def levels(config, own):
     return result
 
 
-def validate_grants(config, adapters):
-    for src in config["mounts"]:
+def granted(src, adapters):
+    try:
         grants = [grant for grant in adapters["adapters"] if grant["id"] == src["adapterId"]]
         require(len(grants) == 1 and grants[0]["kind"] == "gateway" and grants[0]["enabled"] is True)
         require(adapters["listenPort"] == src["endpoint"]["port"])
@@ -255,22 +327,66 @@ def validate_grants(config, adapters):
         for row in src["inputs"]:
             expected = {k: row[k] for k in (*KEY, "valueType", "unit", "staleMilliseconds")}
             require(expected in signals)
+        return True
+    except FAILURES:
+        return False
+
+
+def validate_grants(config, adapters):
+    require(all(granted(src, adapters) for src in config["mounts"]))
+
+
+class Route:
+    """One in-flight request per source. Slow branches never block another poll."""
+    def __init__(self, mount):
+        self.mount = mount
+        self.status = "unknown"
+        self.future = None
+
+    def tick(self, pool, now, reachable, adapters):
+        enabled = granted(self.mount.cfg, adapters)
+        if self.future is not None and self.future.done():
+            if not self.cancelled.is_set():
+                self.status = self.future.result()["status"]
+            self.future = None
+        if not reachable or not enabled or (self.future is not None and now >= self.deadline):
+            if self.future is not None:
+                self.cancelled.set()
+            self.status = "offline" if reachable else "unknown"
+        if self.future is None:
+            self.deadline = now + 5
+            self.cancelled = threading.Event()
+            self.future = pool.submit(self.mount.poll, reachable and enabled, self.cancelled)
+        return dict(self.mount.header, status=self.status)
+
+
+def routes(directory, own, config):
+    mounts = [Mount(own, row) for layer in levels(config, own) for row in layer]
+    reserved = local_credentials(directory) | {m.publisher.token for m in mounts}
+    for mount in mounts:
+        require(mount.token not in reserved)
+        reserved.add(mount.token)
+    return [Route(m) for m in mounts]
 
 
 def collect(directory, own, config):
     # Each route has a separate source grant. Parentage controls reachability,
     # never forwards bearer tokens to other gateways or confers permissions.
     validate_grants(config, load(directory / "adapters.json"))
-    groups = [[Mount(own, row) for row in layer] for layer in levels(config, own)]
+    workers = routes(directory, own, config)
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
         while True:
+            try:
+                adapters = load(directory / "adapters.json")
+            except FAILURES:
+                adapters = {}  # Fail closed while local policy is unreadable.
             status, rows = {own: "online"}, []
-            for layer in groups:
-                tasks = [pool.submit(m.poll, status[m.header["parentId"]] == "online") for m in layer]
-                for task in tasks:
-                    record = task.result()
-                    status[record["gatewayId"]] = record["status"]
-                    rows.append(record)
+            now = time.monotonic()
+            for route in workers:
+                parent = route.mount.header["parentId"]
+                record = route.tick(pool, now, status[parent] == "online", adapters)
+                status[record["gatewayId"]] = record["status"]
+                rows.append(record)
             temp = directory / "mounts-state.tmp"
             temp.write_text(json.dumps(dict(root=own, updatedUtc=utc(), mounts=rows), ensure_ascii=False), encoding="utf-8")
             try:
@@ -291,7 +407,7 @@ if __name__ == "__main__":
     if args.mode == "collect":
         collect(args.directory, own, config)
     else:
-        grant = Export(config, own)
-        with HTTPServer(("127.0.0.1", config["listenPort"]), Handler) as server:
+        grant = Export(config, own, args.directory)
+        with ExportServer(("127.0.0.1", config["listenPort"]), Handler) as server:
             server.grant = grant
             server.serve_forever()

@@ -2,6 +2,7 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/FluentControl.FcsGateway/FcsAdapters.cs" Link="FcsAdapters.cs" />
+    <Compile Include="../../src/FluentControl.FcsGateway/FcsMounts.cs" Link="FcsMounts.cs" />
     <Compile Include="../../src/FluentControl.FcsGateway/FcsNode.cs" Link="FcsNode.cs" />
   </ItemGroup>
 </Project>

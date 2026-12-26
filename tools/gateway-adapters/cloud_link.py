@@ -79,8 +79,9 @@ def read_public(value):
     return key
 
 
-def command_challenge(link_id, owner_id, nonce, action, value):
-    body = "\n".join(("fcs-control/1", link_id, owner_id, nonce, action, value))
+def command_challenge(link_id, owner_id, nonce, action, value, command_id):
+    # A second preparation of the same action within a nonce window is a new intent.
+    body = "\n".join(("fcs-control/1", link_id, owner_id, nonce, action, value, canonical_id(command_id)))
     return b64(sha(body.encode("utf-8")))
 
 
@@ -240,6 +241,9 @@ class Link:
         print("Owner public key SHA-256:", fingerprint)
         check = input("Compare with your trusted account page and enter its full fingerprint to pin: ")
         require(hmac.compare_digest(check.strip().lower(), fingerprint))
+        confirmed = self.request("confirm", ownerId=owner["ownerId"], keyHash=fingerprint)
+        fields(confirmed, ("ok",))
+        require(confirmed["ok"] is True)
         private_write(self.pin, json.dumps(dict(**self.context, **owner)).encode())
         print("Owner public key pinned. No actions enabled by pairing.")
 
@@ -291,7 +295,7 @@ class Link:
             require(command["nonce"] == nonce and action in self.cfg["allow"])
             require((action == "wol.send" and value == "desktop") or
                     (action == "sampling.set" and value in PERIODS))
-            challenge = command_challenge(self.id, self.owner, nonce, action, value)
+            challenge = command_challenge(self.id, self.owner, nonce, action, value, command["id"])
             verify(command, self.key, self.origin, challenge)
             require(self.recent(started, 60) and time.monotonic() >= self.cooldowns.get(action, 0))
         except ERRORS:
@@ -369,13 +373,16 @@ def main():
         link.pair()
         return
     link.activate()
+    delay = 5
     while True:
         started = time.monotonic()
         try:
             link.poll()
+            delay = 5
         except ERRORS:
+            delay = min(delay * 2, 120)
             print("Link unavailable or response rejected. Session challenge discarded.", file=sys.stderr, flush=True)
-        time.sleep(max(0, 2 - (time.monotonic() - started)))
+        time.sleep(max(0, delay - (time.monotonic() - started)))
 
 
 if __name__ == "__main__":
