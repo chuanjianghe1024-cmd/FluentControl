@@ -257,7 +257,8 @@ function renderTree() {
     $('by-link').setAttribute('aria-pressed',String(view==='link'));
     $('by-place').setAttribute('aria-pressed',String(view==='place'));
     $('no-results').hidden=tree.childElementCount>0 && snapshot.devices.length>0;
-    text('no-results',q && !tree.childElementCount?'没有匹配的资源':'尚未发现设备。已配网设备需与网关处于同一局域网。');
+    text('no-results',$('no-results').hidden ? '' :
+      q && !tree.childElementCount ? '没有匹配的资源' : '尚未发现设备。已配网设备需与网关处于同一局域网。');
 }
 
 
