@@ -1,0 +1,7 @@
+{
+  "protocol": "fcs-module/1",
+  "id": "climate-01",
+  "driver": "sht40",
+  "port": "i2c0",
+  "address": 68
+}

@@ -1,0 +1,7 @@
+{
+  "protocol": "fcs-module/1",
+  "id": "door-01",
+  "driver": "contact",
+  "port": "d1",
+  "activeLow": true
+}

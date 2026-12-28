@@ -1,0 +1,7 @@
+{
+  "protocol": "fcs-module/1",
+  "id": "motion-01",
+  "driver": "pir",
+  "port": "d2",
+  "activeLow": false
+}

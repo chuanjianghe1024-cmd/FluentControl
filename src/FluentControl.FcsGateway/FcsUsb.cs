@@ -176,7 +176,21 @@ internal sealed class FcsUsb : IDisposable
                         using var port = Open(candidate);
                         var hello = Exchange(port, "PING", cancel);
                         if (Handshake(hello) != deviceId) continue;
-                        var model = FcsSignalCatalog.ParseUsb(hello, deviceId);
+                        FcsDeviceCapabilities model;
+                        if (hello.TryGetProperty("operations", out var ops) &&
+                            ops.EnumerateArray().Any(op => op.GetString() == "sensors.list"))
+                        {
+                            // A generic C3 can legitimately have an empty flat PING
+                            // signal list. Use its actual bindings on this same port.
+                            var info = FcsNode.Validate(Exchange(port, "FC", cancel,
+                                "{\"operation\":\"node.info\",\"arguments\":{}}"), deviceId);
+                            var catalog = FcsNode.Validate(Exchange(port, "FC", cancel,
+                                "{\"operation\":\"operations.list\",\"arguments\":{}}"), deviceId);
+                            FcsNode.Require(catalog, "sensors.list", "usb");
+                            var inventory = Exchange(port, "FC", cancel, "{\"operation\":\"sensors.list\",\"arguments\":{}}");
+                            model = FcsSignalCatalog.ParseUsbNode(info, inventory, deviceId);
+                        }
+                        else model = FcsSignalCatalog.ParseUsb(hello, deviceId);
                         known[deviceId] = candidate;
                         return model;
                     }
@@ -240,11 +254,14 @@ internal sealed class FcsUsb : IDisposable
                         try { hello = Exchange(port, "FC", cancel, "{\"operation\":\"node.info\",\"arguments\":{}}"); }
                         catch (Exception ex) when (ex is IOException or TimeoutException) { continue; }
                         if (!hello.TryGetProperty("deviceId", out var id) || id.GetString() != deviceId) continue;
-                        FcsNode.Validate(hello, deviceId);
+                        if (!FcsNode.Validate(hello, deviceId).GetProperty("ok").GetBoolean())
+                            throw new InvalidDataException("USB node identity check failed.");
                         var catalog = FcsNode.Validate(Exchange(port, "FC", cancel,
                             "{\"operation\":\"operations.list\",\"arguments\":{}}"), deviceId);
                         FcsNode.Require(catalog, operation, "usb");
                         known[deviceId] = candidate;
+                        if (operation == "operations.list") return new UsbManagedReply(catalog, candidate);
+                        if (operation == "node.info") return new UsbManagedReply(hello, candidate);
                         // Once sent, never replay a write after timeout, disconnect or rejected reply.
                         var frame = FcsNode.Validate(Exchange(port, "FC", cancel,
                             JsonSerializer.Serialize(new { operation, arguments })), deviceId);

@@ -1,5 +1,10 @@
 # 更新记录
 
+## Unreleased — C3 硬件模块 / C3 hardware modules
+
+- Windows Gateway 新增[硬件模块](docs/fcs-hardware-modules.md)，支持 USB 扫描、安装预设或本地清单、试读、分模块采样和卸载。无光照模块的 C3 也可管理。需配套固件，待实机验证。
+- Manage C3 modules over Windows USB, including nodes without light sensors. Install data-only bindings, test readings and configure individual sampling. LAN and Linux retain read-only access.
+
 ## Unreleased — FCS 设备树与可选共享 / Device tree and optional sharing
 
 - Windows/Linux 管理页可选中网关查看主进程占用和订阅，支持搜索、位置分组及本机标签。FC 继续订阅所选信号。See [Gateway and device tree](docs/fcs-gateway-tree.md) for process metrics, search, location groups and local labels.

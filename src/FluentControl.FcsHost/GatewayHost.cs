@@ -186,6 +186,17 @@ internal sealed class GatewayHost : IDisposable
         }
         finally { Volatile.Write(ref state.ReadingGateway, 0); }
     }
+    internal static JsonElement[] FilterData(JsonElement frame, JsonElement arguments)
+    {
+        string? Filter(string name) => arguments.TryGetProperty(name, out var p) ? p.GetString() : null;
+        var sensor = Filter("sensorId"); var signal = Filter("signalId");
+        var filtered = frame.GetProperty("data").EnumerateArray().Where(d =>
+            (sensor == null || d.GetProperty("sensorId").GetString() == sensor) &&
+            (signal == null || d.GetProperty("signalId").GetString() == signal)).ToArray();
+        // A healthy, unconfigured C3 has no signals until the first binding.
+        if (filtered.Length == 0 && (sensor != null || signal != null)) throw new InvalidDataException("Unknown signal.");
+        return filtered;
+    }
     public object Node(string id, string op, JsonElement arguments)
     {
         if (FcsAdapters.IsExternal(id)) return Adapters.Node(id, op, arguments);
@@ -199,16 +210,10 @@ internal sealed class GatewayHost : IDisposable
             return new { protocol = "fcs-gateway/1", result = state.Metadata[op], transport = "lan" };
         }
         var sample = Volatile.Read(ref state.Latest)!;
-        string? Filter(string name) => arguments.TryGetProperty(name, out var p) ? p.GetString() : null;
-        var sensor = Filter("sensorId"); var signal = Filter("signalId");
-        var filtered = sample.Frame.GetProperty("data").EnumerateArray().Where(d =>
-            (sensor == null || d.GetProperty("sensorId").GetString() == sensor) &&
-            (signal == null || d.GetProperty("signalId").GetString() == signal)).ToArray();
-        if (filtered.Length == 0) throw new InvalidDataException("Unknown signal.");
         // Preserve every node envelope field and its sequence; transport timestamps
         // belong to the Gateway envelope, never fabricate a node sample timestamp.
         var result = sample.Frame.EnumerateObject().ToDictionary(p => p.Name, p => (object)p.Value);
-        result["data"] = filtered;
+        result["data"] = FilterData(sample.Frame, arguments);
         return new { protocol = "fcs-gateway/1", result, transport = "lan", receivedAtUtc = sample.ReceivedAtUtc,
             sampleAgeMilliseconds = (int)Math.Max(0, Stopwatch.GetElapsedTime(sample.ReceivedTicks).TotalMilliseconds),
             maxAgeMilliseconds = (int)Freshness.TotalMilliseconds };

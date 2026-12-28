@@ -66,6 +66,12 @@ Close normally to keep FC in the tray; exit from the tray before manually instal
 Firmware, board/sensor combinations and official setup links live in [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors), currently private. v0.3.135 ships native RP2040 USB subscriptions, 0.2-second–24-hour sampling and 64 MiB rolling local history across subscriptions. Install compatible firmware, close Thonny, then discover the device under Settings → Adaptive presets → Illuminance; HTTP sources are also supported. Adding a source records the active source while leaving brightness automation off. See the [connection guide and validation boundary](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). Windows/WinUI/MSI/Setup automation passed; physical RP2040 integration, real displays and mixed DPI remain unverified. This describes v0.3.135. For C3 preview builds, use the Gateway manager below.
 
 
+### C3 硬件模块 / C3 hardware modules
+
+开发预览。用 USB 接入配套 C3，在 Windows Gateway 选择设备 → 硬件模块 → 安装或试读。光照预设保留 ambient-01。见[接线与示例](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-hardware-modules.md)。
+
+Preview builds support USB module installation and diagnostics in Windows Gateway. Connect a compatible C3, open 硬件模块 and follow the [wiring and validation guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-hardware-modules.md).
+
 ### 可选常驻网关 / Optional always-on Gateway
 
 FC 默认使用自带的本机 Gateway，无需其他设备或 Docker。NAS / 树莓派上的 Linux 网关可选；[部署与功能边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。

@@ -338,6 +338,10 @@ FcsSubscriptions 是 Windows/Linux 共用实时值入口；FC、脚本、ROS 导
 
 FCS 私有固件增加默认关闭的 bridge.configure/status/read 与 ESP-NOW/BTHome 接收。FC 仓库仅增加管理页 USB 配置与可信 Python c3_bridge_adapter，复用 kind=custom、固定 grant、RAM 新鲜度与 subscriptions.read；不改物理清单、不增加 FC 第二个设备管理入口。操作与限额见 docs/fcs-wireless-bridge.md；BTHome 明文来源不是认证身份，管理页暂为 JSON 配置，worker 不自动启停/打包，射频/恢复/持续运行待实测。
 
+## 2026-12-28 C3 通用硬件模块开发预览
+
+见 docs/fcs-hardware-modules.md、examples/fcs-modules。通过 Windows Gateway 显式 USB node.request 核对设备、操作目录和清单。安装只绑定板载驱动，禁止透传脚本或任意 GPIO。LAN 和 Linux 禁止 module.*，继续使用 sensors.list / data.read。FC 只消费光照订阅，不增加设备管理入口。修改预设时同步 FcsNode、管理页、tests/fcs-manager/modules.cjs 和固件契约。实机待验证。
+
 ## 2026-12-26 FCS 设备树与可选网站连接（未发布）
 
 1. **网关目录。** Windows、Linux 共用 `FcsGatewayTree` 和 `tools/fcs-manager`。`gateway.snapshot` 读取已有主机缓存和进程指标，`gateway.label` 只修改本机标签。保持 `list`、`subscriptions.read` 和 FC 的勾选入口不变。Linux 管理请求须用独立管理凭据。接口与维护见[设备树](docs/fcs-gateway-tree.md)。

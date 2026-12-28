@@ -100,6 +100,8 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 
 **当前状态：FCSD 尚无已发布附件，因此上述完整下载自制流程尚未开放。** FC 的已发布版本、开发分支功能和未来固件包不能视为同一套已验证组合；公开的完整接线/首次安装资料、首个固件及按需 Gateway 包、实机联调仍需补齐。L7 外壳实物配合及生产摆盘也仍待验证。下载 GitHub 自动生成的 Source code ZIP 不能代替固件包。
 
+**C3 通用固件开发预览**　[模块规范与接线示例](docs/fcs-hardware-modules.md)覆盖 BH1750、SHT40、干接点与 PIR。配套 Windows Gateway 可通过 USB 安装清单、试读和设置采样。尚未发布，待实机验证。
+
 ### 后续方向
 
 | 方向 | 目标 |
@@ -214,6 +216,8 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 6. **Validate, then enable**: leave automation off initially. Verify device identity, readings that respond to light/shade, offline status after disconnect and recovery after reconnect. Confirm manual monitor brightness control before explicitly enabling automation; check limits, HDR restrictions and manual override. Record the FC, firmware, Gateway (if used) and model versions with test results.
 
 **Current status: FCSD has no published assets, so the complete download-and-build workflow is not available yet.** Released FC versions, development-branch features and future firmware packages are not a single validated combination. Complete public wiring/first-install instructions, initial firmware and any required Gateway packages, and physical end-to-end validation remain pending. L7 physical fit and production plates also need validation. GitHub's generated Source code ZIP is not a firmware package.
+
+**C3 firmware preview**　The [module guide](docs/fcs-hardware-modules.md) covers BH1750, SHT40, dry contacts and PIR. Matching Windows Gateway builds can install bindings, test readings and set sampling via USB. Unreleased, physical acceptance pending.
 
 ### Roadmap
 

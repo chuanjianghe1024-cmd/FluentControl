@@ -4,13 +4,17 @@ internal sealed record FcsSignalDescriptor(string Id, string Unit, double? Minim
     double? Maximum = null, int? MinIntervalMs = null);
 internal sealed record FcsSensorDescriptor(string Id, string Kind, FcsSignalDescriptor[] Signals);
 internal sealed record FcsDeviceCapabilities(string DeviceId, string Model, FcsSensorDescriptor[] Sensors,
-    string[] Endpoints, string Source);
+    string[] Endpoints, string Source)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NodeV2 { get; init; }
+}
 
 internal static class FcsSignalCatalog
 {
     private static string Id(JsonElement value, string key) =>
         value.TryGetProperty(key, out var property) && property.ValueKind == JsonValueKind.String &&
-        GatewayRegistry.ValidId(property.GetString()) ? property.GetString()! :
+        FcsNode.ValidId(property.GetString()) ? property.GetString()! :
         throw new InvalidDataException("Invalid sensor or signal identifier.");
 
     private static string Text(JsonElement value, string key, int max = 64)
@@ -54,10 +58,26 @@ internal static class FcsSignalCatalog
     {
         if (frame.ValueKind != JsonValueKind.Object || Text(frame, "protocol") != "fc-device/1" ||
             Id(frame, "sourceId") != expected ||
-            !frame.TryGetProperty("device", out var device) || Id(device, "id") != expected ||
-            !frame.TryGetProperty("sensors", out var sensors) || sensors.ValueKind != JsonValueKind.Array ||
-            sensors.GetArrayLength() is < 1 or > 16)
+            !frame.TryGetProperty("device", out var device) || Id(device, "id") != expected)
             throw new InvalidDataException("Invalid device capabilities.");
+        var node = frame.TryGetProperty("nodeProtocol", out var protocol) && protocol.GetString() == "fcs-node/2";
+        return new(expected, Text(device, "model"), Sensors(frame, node), new[] { "lan" }, "lan-capabilities") { NodeV2 = node };
+    }
+
+    public static FcsDeviceCapabilities ParseUsbNode(JsonElement info, JsonElement inventory, string expected)
+    {
+        if (!FcsNode.Validate(info, expected).GetProperty("ok").GetBoolean() ||
+            !FcsNode.Validate(inventory, expected).GetProperty("ok").GetBoolean() ||
+            !info.TryGetProperty("device", out var device) || Id(device, "id") != expected)
+            throw new InvalidDataException("Invalid USB node capabilities.");
+        return new(expected, Text(device, "model"), Sensors(inventory, true), new[] { "usb" }, "usb-node") { NodeV2 = true };
+    }
+
+    private static FcsSensorDescriptor[] Sensors(JsonElement frame, bool allowEmpty)
+    {
+        if (!frame.TryGetProperty("sensors", out var sensors) || sensors.ValueKind != JsonValueKind.Array ||
+            sensors.GetArrayLength() > 16 || (!allowEmpty && sensors.GetArrayLength() == 0))
+            throw new InvalidDataException("Invalid sensor list.");
         var found = new List<FcsSensorDescriptor>();
         foreach (var sensor in sensors.EnumerateArray())
         {
@@ -72,11 +92,10 @@ internal static class FcsSignalCatalog
                 throw new InvalidDataException("Duplicate sensor or signal.");
             found.Add(new(id, kind, parsed));
         }
-        return new(expected, Text(device, "model"), found.ToArray(), new[] { "lan" }, "lan-capabilities");
+        return found.ToArray();
     }
 
-    // Existing USB PING only announces flat signals, not sensors. Project them
-    // explicitly as a legacy adapter until a firmware sensor inventory exists.
+    // Only legacy nodes without sensors.list need the flat PING adapter.
     public static FcsDeviceCapabilities ParseUsb(JsonElement frame, string expected)
     {
         if (frame.ValueKind != JsonValueKind.Object || Text(frame, "protocol") != "fc-light-usb/1" ||
@@ -93,4 +112,33 @@ internal static class FcsSignalCatalog
 
     public static bool Supports(FcsDeviceCapabilities catalog, string sensorId, string signalId) =>
         catalog.Sensors.Any(s => s.Id == sensorId && s.Signals.Any(x => x.Id == signalId));
+
+    // READ and /v1/sample carry no sensorId. They cannot identify a second BH1750.
+    public static bool LegacyLight(string sensorId, string signalId) =>
+        sensorId == "ambient-01" && signalId == "illuminance";
+
+    public static JsonElement SignalValue(JsonElement frame, FcsDeviceCapabilities catalog, string sensorId, string signalId)
+    {
+        if (!FcsNode.Validate(frame, catalog.DeviceId).GetProperty("ok").GetBoolean())
+            throw new InvalidDataException("Node read failed.");
+        var descriptor = catalog.Sensors.Single(s => s.Id == sensorId).Signals.Single(s => s.Id == signalId);
+        var row = frame.GetProperty("data").EnumerateArray().Single();
+        if (Id(row, "sensorId") != sensorId || Id(row, "signalId") != signalId ||
+            !row.GetProperty("valid").GetBoolean() || !row.GetProperty("fresh").GetBoolean() ||
+            Text(row, "unit", 24) != descriptor.Unit)
+            throw new InvalidDataException("Unexpected signal sample.");
+        var value = row.GetProperty("value");
+        var valid = Text(row, "valueType") switch
+        {
+            "number" => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n) && double.IsFinite(n),
+            "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
+            "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            "string" => value.ValueKind == JsonValueKind.String && value.GetString()!.Length <= 1024,
+            _ => false
+        };
+        if (!valid || signalId == "illuminance" && (descriptor.Unit != "lx" ||
+            value.ValueKind != JsonValueKind.Number || value.GetDouble() is < 0 or > 200000))
+            throw new InvalidDataException("Invalid signal value.");
+        return row;
+    }
 }

@@ -155,7 +155,7 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
     private sealed class Entry
     {
         public string Id = "", Ip = "", UsbPort = "", Transport = "";
-        public DateTimeOffset Seen, UsbSeen, SampleAt;
+        public DateTimeOffset Seen, UsbSeen, LanVerified, SampleAt;
         public double? Lux;
     }
     private readonly ConcurrentDictionary<string, Entry> devices = new(StringComparer.Ordinal);
@@ -207,8 +207,11 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
     }
     public bool HasLan(string id) => devices.TryGetValue(id, out var e) &&
         !string.IsNullOrEmpty(e.Ip) && DateTimeOffset.UtcNow - e.Seen < TimeSpan.FromMinutes(10);
-    public bool HasRecentUsb(string id) => devices.TryGetValue(id, out var e) &&
-        !string.IsNullOrEmpty(e.UsbPort) && DateTimeOffset.UtcNow - e.UsbSeen < TimeSpan.FromSeconds(15);
+    // Automatic USB discovery runs every 30 s. Keep the verified COM visible
+    // between probes; every actual request still rechecks identity on the port.
+    private static bool UsbOnline(Entry e, DateTimeOffset now) =>
+        !string.IsNullOrEmpty(e.UsbPort) && now - e.UsbSeen < TimeSpan.FromSeconds(36);
+    public bool HasRecentUsb(string id) => devices.TryGetValue(id, out var e) && UsbOnline(e, DateTimeOffset.UtcNow);
     public async Task<JsonElement> ReadNodeAsync(string id, string operation, JsonElement arguments, CancellationToken cancel)
     {
         arguments = FcsNode.Arguments(operation, arguments);
@@ -232,7 +235,14 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
             buffer.Write(chunk, 0, size);
         }
         using var doc = JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { MaxDepth = 16 });
-        return FcsNode.Validate(doc.RootElement, id).Clone();
+        var result = FcsNode.Validate(doc.RootElement, id);
+        // Preserve v2 fault envelopes on HTTP 400, without treating them as success.
+        if (!response.IsSuccessStatusCode && result.GetProperty("ok").GetBoolean())
+            throw new InvalidDataException("Unexpected HTTP status for successful node response.");
+        if (result.GetProperty("ok").GetBoolean() && (operation != "operations.list" ||
+            result.GetProperty("operations").ValueKind == JsonValueKind.Array))
+            entry.LanVerified = DateTimeOffset.UtcNow;
+        return result.Clone();
     }
     public async Task<FcsDeviceCapabilities> ReadCapabilitiesAsync(string id, CancellationToken cancel)
     {
@@ -286,14 +296,17 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
     public GatewayDevice[] Snapshot()
     {
         var now = DateTimeOffset.UtcNow;
-        return devices.Values.Select(e => new GatewayDevice(e.Id, e.Ip,
-            e.SampleAt == default || now - e.SampleAt > TimeSpan.FromSeconds(12) ? "offline" : "online",
-            e.SampleAt == default || now - e.SampleAt > TimeSpan.FromSeconds(12) ? null : e.Lux,
-            e.SampleAt == default ? null : e.SampleAt,
-            e.Seen >= e.UsbSeen ? e.Seen : e.UsbSeen,
-            now - e.UsbSeen < TimeSpan.FromSeconds(15) ? e.UsbPort : null,
-            now - e.SampleAt < TimeSpan.FromSeconds(12) ? e.Transport : null))
-            .OrderBy(e => e.DeviceId, StringComparer.Ordinal).ToArray();
+        return devices.Values.Select(e =>
+        {
+            var usb = UsbOnline(e, now);
+            var lan = now - e.LanVerified < TimeSpan.FromSeconds(12);
+            var light = now - e.SampleAt < TimeSpan.FromSeconds(12);
+            var seen = e.Seen >= e.UsbSeen ? e.Seen : e.UsbSeen;
+            return new GatewayDevice(e.Id, e.Ip, usb || lan || light ? "online" : "offline",
+                light ? e.Lux : null, e.SampleAt == default ? null : e.SampleAt,
+                e.LanVerified > seen ? e.LanVerified : seen, usb ? e.UsbPort : null,
+                light ? e.Transport : usb ? "usb" : lan ? "lan" : null);
+        }).OrderBy(e => e.DeviceId, StringComparer.Ordinal).ToArray();
     }
     public async Task RunDiscoveryLoopAsync(CancellationToken cancel)
     {
@@ -343,16 +356,16 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
                 if (DateTimeOffset.UtcNow - e.Seen > TimeSpan.FromMinutes(10)) continue;
                 try
                 {
-                    using var response = await client.GetAsync("http://" + e.Ip + ":8766/v1/sample",
-                        HttpCompletionOption.ResponseHeadersRead, cancel);
-                    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is > 4096) continue;
-                    var raw = await response.Content.ReadAsByteArrayAsync(cancel);
-                    if (raw.Length > 4096) continue;
-                    using var frame = JsonDocument.Parse(raw, new JsonDocumentOptions { MaxDepth = 8 });
-                    if (!TryLight(frame.RootElement, e.Id, out var lux)) continue;
-                    e.Lux = lux; e.SampleAt = DateTimeOffset.UtcNow; e.Transport = "lan";
+                    // Preserve the legacy light preview without requiring light
+                    // hardware. A verified v2 reply also establishes reachability.
+                    try { await ReadPublicAsync(e.Id, cancel); }
+                    catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or JsonException)
+                    {
+                        await ReadNodeAsync(e.Id, "operations.list", default, cancel);
+                    }
                 }
-                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException) { }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or
+                    InvalidOperationException or InvalidDataException or IOException or KeyNotFoundException) { }
             }
         }
         finally { discovery.Release(); }
@@ -503,6 +516,9 @@ internal static class GatewayChecks
     {
         using var registry = new GatewayRegistry(directory);
         registry.ReportUsb(new[] { new UsbDevice("COM4", "stable-c3") });
+        var bareNode = registry.Snapshot().Single();
+        if (bareNode.Status != "online" || bareNode.Transport != "usb" || bareNode.Lux != null || bareNode.LastSampleUtc != null)
+            throw new InvalidOperationException("A verified USB node does not require a light sensor.");
         registry.ReportUsbSample(new UsbReading("stable-c3", 48.5, start, "COM4"), "COM4");
         registry.ReportUsb(new[] { new UsbDevice("COM7", "stable-c3") });
         var reconnected = registry.Snapshot();
@@ -514,6 +530,7 @@ internal static class GatewayChecks
         JsonElement Request(object request) => JsonSerializer.SerializeToElement(
             FcsGatewayCommands.RunAsync(JsonSerializer.Serialize(request), registry, serial, CancellationToken.None)
                 .GetAwaiter().GetResult().Payload);
+        TestModules(Request);
         var snapshot = Request(new { operation = "gateway.snapshot" });
         var gatewayId = snapshot.GetProperty("gateway").GetProperty("gatewayId").GetString();
         if (gatewayId != File.ReadAllText(Path.Combine(directory, "gateway.id")) ||
@@ -537,5 +554,68 @@ internal static class GatewayChecks
         if (!rejected.TryGetProperty("error", out _))
             throw new InvalidOperationException("Unsafe serial port selection not rejected.");
         Console.WriteLine("PASS: FCS gateway USB rescan, stable identity, LAN/USB IPC and management boundaries.");
+    }
+
+    private static void TestModules(Func<object, JsonElement> request)
+    {
+        const string deviceId = "generic-c3", protocol = "fcs-node/2";
+        var device = new { id = deviceId, model = "C3" };
+        var info = JsonSerializer.SerializeToElement(new { protocol, deviceId, ok = true, device });
+        var empty = JsonSerializer.SerializeToElement(new { protocol, deviceId, ok = true, sensors = Array.Empty<object>() });
+        if (FcsSignalCatalog.ParseUsbNode(info, empty, deviceId).Sensors.Length != 0)
+            throw new Exception("Bare C3 advertised a sensor.");
+        var inventory = JsonSerializer.SerializeToElement(new { protocol, deviceId, ok = true, sensors = new[] {
+            new { id = "climate-01", kind = "climate", signals = new[] { new { id = "humidity", unit = "%" } } } } });
+        var model = FcsSignalCatalog.ParseUsbNode(info, inventory, deviceId);
+        if (!model.NodeV2 || !FcsSignalCatalog.Supports(model, "climate-01", "humidity") ||
+            FcsSignalCatalog.Supports(model, "ambient-01", "illuminance"))
+            throw new Exception("USB inventory requires a light sensor.");
+        var dual = JsonSerializer.SerializeToElement(new { protocol = "fc-device/1", sourceId = deviceId, device,
+            nodeProtocol = protocol, sensors = new[] { "ambient-01", "ambient-02" }.Select(id =>
+                new { id, kind = "ambient-light", signals = new[] { new { id = "illuminance", unit = "lx" } } }) });
+        var lights = FcsSignalCatalog.ParseLan(dual, deviceId);
+        JsonElement ReadLight(string sensorId) => JsonSerializer.SerializeToElement(new { protocol, deviceId, ok = true,
+            data = new[] { new { sensorId, signalId = "illuminance", unit = "lx", valueType = "number",
+                valid = true, fresh = true, value = 73 } } });
+        if (!lights.NodeV2 || FcsSignalCatalog.LegacyLight("ambient-02", "illuminance") ||
+            !FcsSignalCatalog.LegacyLight("ambient-01", "illuminance") ||
+            FcsSignalCatalog.SignalValue(ReadLight("ambient-02"), lights, "ambient-02", "illuminance").GetProperty("value").GetInt32() != 73)
+            throw new Exception("Incorrect multi-sensor light selection.");
+        try { FcsSignalCatalog.SignalValue(ReadLight("ambient-01"), lights, "ambient-02", "illuminance"); throw new Exception("Aliased sensor."); }
+        catch (InvalidDataException) { }
+        var light = new { protocol = "fcs-module/1", id = "ambient-01", driver = "bh1750", port = "i2c0", address = 35 };
+        var climate = new { protocol = "fcs-module/1", id = "climate-01", driver = "sht40", port = "i2c0", address = 68 };
+        var input = new { protocol = "fcs-module/1", id = "door-01", driver = "contact", port = "d1", activeLow = true };
+        foreach (var module in new object[] { light, light with { address = 92 }, climate, input, input with { driver = "pir", port = "d2", activeLow = false } })
+            FcsNode.Arguments("module.install", JsonSerializer.SerializeToElement(new { module }));
+        foreach (var module in new object[] { light with { address = 68 }, climate with { id = "ambient-01" },
+            input with { port = "GPIO9" }, input with { id = "bad id" }, input with { driver = "unknown" },
+            new { light.protocol, light.id, light.driver, light.port, light.address, code = "not-allowed" } })
+        {
+            try { FcsNode.Arguments("module.install", JsonSerializer.SerializeToElement(new { module })); throw new Exception("Invalid module accepted."); }
+            catch (InvalidDataException) { }
+        }
+        using var oversized = JsonDocument.Parse("{\"module\":" + JsonSerializer.Serialize(light).Insert(1, new string(' ', 512)) + "}");
+        try { FcsNode.Arguments("module.install", oversized.RootElement); throw new Exception("Oversize module accepted."); }
+        catch (InvalidDataException) { }
+        var legacy = JsonSerializer.SerializeToElement(new { ok = true, operations = Array.Empty<object>() });
+        foreach (var command in new[] { "module.list", "module.scan", "module.test", "module.remove", "module.install" })
+        {
+            object args = command switch {
+                "module.install" => new { module = light }, "module.test" or "module.remove" => new { sensorId = light.id }, _ => new { } };
+            FcsNode.Arguments(command, JsonSerializer.SerializeToElement(args));
+            var catalog = JsonSerializer.SerializeToElement(new { ok = true, operations = new[] {
+                new { id = command, state = "available", access = command is "module.install" or "module.remove" ? "write" : "read",
+                    transports = new[] { "usb", "lan" } } } });
+            FcsNode.Require(catalog, command, "usb");
+            try { FcsNode.Require(legacy, command, "usb"); throw new Exception("Undeclared module capability accepted."); }
+            catch (InvalidDataException) { }
+            try { FcsNode.Require(catalog, command, "lan"); throw new Exception("USB-only module command accepted over LAN."); }
+            catch (InvalidDataException) { }
+            if (FcsNode.Routes.ContainsKey(command) ||
+                !request(new { operation = "node.request", deviceId = "stable-c3", command, arguments = args, transport = "lan" }).TryGetProperty("error", out _))
+                throw new InvalidOperationException("Module command gained a LAN route.");
+        }
+        Console.WriteLine("PASS: FCS USB module profiles, transport and operation boundaries.");
     }
 }

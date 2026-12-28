@@ -117,6 +117,9 @@ with tempfile.TemporaryDirectory(prefix="fcs-host-") as folder:
             assert call(b'{"operation":"usb.manage"}', manager_token)[0] == 400
             assert call(b'{"operation":"recovery.start"}', manager_token)[0] == 400
             assert call(b'{"operation":"node.request","deviceId":"manual-c3","command":"sampling.set"}', manager_token)[0] == 400
+            assert call(b'{"operation":"node.request","deviceId":"manual-c3","command":"module.scan"}', manager_token)[0] == 400
+            assert call(b'{"operation":"node.request","deviceId":"manual-c3","command":"module.remove","arguments":{"sensorId":"ambient-01"}}', manager_token)[0] == 400
+            assert call(b'{"operation":"node.request","deviceId":"manual-c3","command":"operations.list","transport":"usb"}', manager_token)[0] == 400
             assert call(b'{"operation":"nodes.remove","deviceId":"manual-c3"}', token)[0] == 403
             assert call(b'{"operation":"nodes.remove","deviceId":"manual-c3"}', manager_token)[0] == 200
             assert json.loads((Path(folder) / "nodes.json").read_text())["Nodes"] == []
