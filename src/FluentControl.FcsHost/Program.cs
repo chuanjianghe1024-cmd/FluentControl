@@ -92,7 +92,7 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
         var op = Field("operation"); var id = Field("deviceId");
         var nodeSnapshot = op == "node.request" && Field("command") == "gateway.snapshot";
         var managerOnly = op is "manager.capabilities" or "nodes.save" or "nodes.remove" or "scripts.list" or
-            "adapters.status" or "gateway.snapshot" or "gateway.label";
+            "adapters.status" or "gateway.snapshot" or "gateway.label" or "gateway.controlOrder";
         if (!manager && (managerOnly || nodeSnapshot)) return Results.StatusCode(403);
         if (op == "discover" && manager) await host.ScanAsync(deadline.Token);
         if (op == "subscriptions.read")
@@ -105,6 +105,7 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             "manager.capabilities" => FcsManagement.Capabilities(usb: false, configureNodes: true),
             "gateway.snapshot" => host.Tree.Snapshot(host.Snapshot(), host.Subscriptions),
             "gateway.label" => host.Tree.SetLabel(root.GetProperty("arguments"), host.Snapshot()),
+            "gateway.controlOrder" => host.Tree.SetControlOrder(root.GetProperty("arguments")),
             "node.request" when nodeSnapshot && FcsNode.ValidId(id) =>
                 await host.ReadGatewayAsync(id, root.TryGetProperty("arguments", out var snapshotArgs) ? snapshotArgs : default, deadline.Token),
             "scripts.list" => FcsManagement.Scripts(Path.Combine(directory, "scripts")),

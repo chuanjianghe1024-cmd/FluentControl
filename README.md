@@ -289,6 +289,10 @@ An optional C3 bridge imports paired ESP-NOW nodes and selected BTHome v2 broadc
 
 ### FCS 设备树与可选共享 / FCS device tree and optional sharing
 
+[父网关控制预览](docs/fcs-mount-v2.md)支持多个订阅方和一个可操作的直接父网关。本机保留操作权，可在管理页排序、暂停。动作须逐项授权。
+
 开发版可在 Windows / Linux 的[网关管理页](docs/fcs-gateway-tree.md)查看主机占用，按接入关系或位置找设备。单块兼容 C3 可在可信局域网独立显示光照和健康状态。FC 继续勾选信号。[跨网关只读挂载](docs/fcs-gateway-mounts.md)和[网站配对](docs/fcs-cloud-link.md)均需单独授权和常驻进程。向其他账号分享光照不会授予控制权。网站功能尚未上线，实机验证待完成。
+
+[Parent control preview](docs/fcs-mount-v2.md) allows multiple readers and one explicitly authorized direct parent. Local control stays available. Reorder candidates or pause parent control in the manager.
 
 The [Windows/Linux Gateway manager](docs/fcs-gateway-tree.md) shows process usage and groups devices by connection or location. A compatible C3 can display light and health on a trusted LAN by itself. FC subscribes to selected signals. [Read-only mounts](docs/fcs-gateway-mounts.md) and [website pairing](docs/fcs-cloud-link.md) require separate permissions and running host processes. Sharing light readings grants no control. This preview is pending hardware validation and website deployment.

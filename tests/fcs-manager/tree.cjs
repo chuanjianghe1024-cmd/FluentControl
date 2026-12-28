@@ -18,7 +18,7 @@ module.exports = async function testGatewayTree(browser) {
         {adapterId:'parent',gatewayId:'gw-parent',parentId:'gw-local',name:'Parent',status:'online'},
         {adapterId:'leaf',gatewayId:'gw-leaf',parentId:'gw-parent',name:'Leaf',status:'online'}
     ];
-    let available=true, labelsAvailable=true;
+    let available=true, labelsAvailable=true, mountControl, rejectControl=false;
     page.on('pageerror',e=>errors.push(e.message));
     await page.route(base+'/**', async route=>{
         const req=route.request();
@@ -38,7 +38,10 @@ module.exports = async function testGatewayTree(browser) {
                 break;
             case 'gateway.snapshot':
                 if(!available)return route.fulfill({status:503,json:{error:'unreachable'}});
-                response={gateway,mounts,devices,labelsAvailable};
+                response={gateway,mounts,devices,labelsAvailable,mountControl};
+                break;
+            case 'gateway.controlOrder':
+                response=rejectControl?{error:'revision_conflict'}:{saved:true,revision:mountControl.revision+1};
                 break;
             case 'gateway.label':
                 assert.deepEqual(q.arguments,{kind:'device',id:'desk',name:'Desk',location:'Home / Desk'});
@@ -70,12 +73,48 @@ module.exports = async function testGatewayTree(browser) {
         assert.match(await info.textContent(),/0%/);
         assert.equal(calls.filter(c=>c.operation==='node.request').length,0);
         assert.equal(await page.locator('#tree img').count(),0);
+        assert.ok(await page.locator('#edit-control').isHidden());
         const choose = name=>page.locator('#tree .node').filter({hasText:name}).first().click();
         const action = async id=>{
             await page.locator('#'+id).click();
             await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
         };
+        const a={gatewayId:'gw-'+'1'.repeat(32),role:'primary',actions:['wol.send','sampling.set']};
+        const b={gatewayId:'gw-'+'2'.repeat(32),role:'standby',actions:['wol.send']};
+        mountControl={revision:3,paused:false,parents:[a,b]};
+        await action('refresh');
+        assert.ok((await info.textContent()).includes(a.gatewayId));
+        await action('edit-control');
+        const rows=page.locator('#control-parents li');
+        assert.equal(await rows.count(),2);
+        assert.match(await rows.first().textContent(),/当前主控.*唤醒电脑.*调整采样/);
+        assert.ok(await rows.first().getByRole('button',{name:/上移/}).isDisabled());
+        await rows.first().getByRole('button',{name:/下移/}).click();
+        assert.match(await rows.last().textContent(),/当前主控/);
+        await page.locator('#cancel-control').click();
+        const writes=()=>calls.filter(c=>c.operation==='gateway.controlOrder');
+        assert.equal(writes().length,0);
+        await action('edit-control');
+        assert.match(await rows.first().textContent(),/当前主控/);
+        await rows.last().getByRole('button',{name:/上移/}).click();
+        await page.locator('#control-paused').check();
+        rejectControl=true;
+        await action('save-control');
+        assert.match(await page.locator('#control-error').textContent(),/revision_conflict/);
+        assert.ok(await page.locator('#control-paused').isChecked());
+        rejectControl=false;
+        await action('save-control');
+        assert.equal(writes().length,2);
+        assert.deepEqual(writes()[1].arguments,{revision:3,paused:true,order:[b.gatewayId,a.gatewayId]});
+        await action('refresh');
+        assert.ok(await page.locator('#edit-control').isDisabled());
+        assert.match(await info.textContent(),/设置待确认/);
+        mountControl={revision:4,paused:true,parents:[b,{...a,role:'offline'}]};
+        await action('refresh');
+        assert.match(await info.textContent(),/已暂停父网关操作/);
+        assert.ok(await page.locator('#edit-control').isEnabled());
         await choose(injection);
+        assert.ok(await page.locator('#edit-control').isHidden());
         await action('edit-label');
         await page.locator('#label-name').fill('Desk');
         await page.locator('#label-location').fill('Home / Desk');
@@ -115,6 +154,7 @@ module.exports = async function testGatewayTree(browser) {
         assert.ok(await page.locator('#edit-label').isHidden());
         await page.locator('#disconnect').click();
         assert.equal(await page.locator('#tree').textContent(),'');
+        assert.equal(await rows.count(),0);
         assert.deepEqual(errors,[]);
     } finally { await page.close(); }
 };

@@ -84,6 +84,9 @@ with tempfile.TemporaryDirectory(prefix="fcs-host-") as folder:
             tree = b'{"operation":"gateway.snapshot"}'
             detail = b'{"operation":"node.request","command":"gateway.snapshot","deviceId":"manual-c3"}'
             assert call(tree)[0] == 401 and call(tree, token)[0] == 403
+            order = b'{"operation":"gateway.controlOrder","arguments":{"revision":0,"paused":true,"order":[]}}'
+            assert call(order)[0] == 401 and call(order, token)[0] == 403
+            assert call(order, manager_token, "https://evil.example")[0] == 403
             assert call(detail, token)[0] == 403
             assert call(tree, manager_token, "https://evil.example")[0] == 403
             status, snapshot = call(tree, manager_token, base)

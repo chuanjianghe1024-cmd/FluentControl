@@ -2,6 +2,8 @@
 
 开发预览。可将另一个网关允许共享的本地信号挂到当前网关，继续用 FC 和 `subscriptions.read` 读取。导出和接收都需要手动配置，默认不启用。此方式与 [OPC UA 适配器](fcs-opcua.md) 独立，无需安装 OPC UA。
 
+需要授权某个直接父网关操作时，请另见[挂载与控制协议](fcs-mount-v2.md)。仅使用本页配置仍然只读。See [optional single-controller grants](fcs-mount-v2.md) for separately authorized actions.
+
 ## 两台主机先跑通一条光照
 
 这里以两台原生 Linux 主机为例。**A 是家里的接收网关，B 是工作室的来源网关**。B 连接一块带 BH1750 的 C3，A 只读取它的光照。运行程序前，确保 B 的管理页已登记这块 C3，且本机订阅能读到有效的 `ambient-01 / illuminance`。Windows 也可参与，下文列出差异。

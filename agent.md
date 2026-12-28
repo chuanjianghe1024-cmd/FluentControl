@@ -347,3 +347,7 @@ FCS 私有固件增加默认关闭的 bridge.configure/status/read 与 ESP-NOW/B
 5. **共享与分组。** 管理页支持接入树、多级挂载和位置分组，每个来源独立授权，根以下最多四层。网站预览按链接向指定账户只读分享最新有效光照、接收时间、别名、位置和在线状态。撤销由所有者执行。共享、位置与树的层级均不转授控制权限，云端读数允许延迟。
 
 回归检查包括 `scripts/test-fcs-host.py`、`scripts/test-fcs-manager.py`、`tests/fcs-manager/`、`tests/fcs-adapters/test_gateway_mount.py` 和 `tests/fcs-adapters/test_cloud_link.py`。实机和发布验收须分别记录 C3 内存与采样、USB 修改与断连、WoL 是否真实开机、跨主机断网和撤权、NAS/Pi 常驻资源、真实浏览器所有者配对及跨账户拒绝。不要以 HTTP 环回、模拟凭据、构建或 CI 通过代替验收。
+
+## 2026-12-26 直连父网关控制（开发预览）
+
+[挂载与控制协议](docs/fcs-mount-v2.md)沿用只读数据通道。gateway_mount.py 可选加载 mount_control.py 和 mount_authority.py。每父控制密钥独立，子端使用一个本地 SQLite 仲裁实例，未授予动作时无控制接口。管理页只重排已获准父或暂停，策略文件由导出进程确认。动作 CLI 仅支持预设 WoL 和 Windows 直连 USB 采样，无递归授权、任意下发或自动部署。变更后运行 tests/fcs-adapters 全部单测、FluentControl.FcsAdapters.Tests、宿主权限及管理页树回归。跨主机、USB 及实际开机另验。

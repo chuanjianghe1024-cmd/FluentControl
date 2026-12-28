@@ -3,6 +3,8 @@
   <ItemGroup>
     <Compile Include="../../src/FluentControl.FcsGateway/FcsAdapters.cs" Link="FcsAdapters.cs" />
     <Compile Include="../../src/FluentControl.FcsGateway/FcsMounts.cs" Link="FcsMounts.cs" />
+    <Compile Include="../../src/FluentControl.FcsGateway/FcsGatewayTree.cs" Link="FcsGatewayTree.cs" />
+    <Compile Include="../../src/FluentControl.FcsGateway/FcsSubscriptions.cs" Link="FcsSubscriptions.cs" />
     <Compile Include="../../src/FluentControl.FcsGateway/FcsNode.cs" Link="FcsNode.cs" />
   </ItemGroup>
 </Project>

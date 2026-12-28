@@ -92,6 +92,72 @@ try
         inventory[0]!["status"]!.GetValue<string>() == "unknown", "a revoked parent grant cannot enable cached descendants");
     File.WriteAllText(mountPath, "{");
     Check(Mounts(Inventory(mounted)).GetArrayLength() == 0, "invalid mount file leaves other inventory readable");
+
+    var tree = new FcsGatewayTree(mountDirectory, "test");
+    var local = File.ReadAllText(Path.Combine(mountDirectory, "gateway.id"));
+    var statePath = Path.Combine(mountDirectory, "mount-control-state.json");
+    var orderPath = Path.Combine(mountDirectory, "mount-control-order.json");
+    var left = "gw-" + new string('a', 32);
+    var right = "gw-" + new string('b', 32);
+    object Parent(string id, string role = "standby", string action = "wol.send") =>
+        new { gatewayId = id, role, actions = new[] { action } };
+    void Publish(object[] parents, int revision = 0, bool paused = false, int offset = 0) =>
+        File.WriteAllText(statePath, JsonSerializer.Serialize(new { root = local, updatedUtc = DateTimeOffset.UtcNow.AddSeconds(offset),
+            revision, paused, parents }));
+    JsonElement Tree() => JsonSerializer.SerializeToElement(tree.Snapshot([], null));
+    bool Hidden() => !Tree().TryGetProperty("mountControl", out _);
+    JsonElement Order(int revision, bool paused, params string[] order) => JsonSerializer.SerializeToElement(new { revision, paused, order });
+    var request = Order(0, true, right, left);
+    var candidates = new[] { Parent(left, "primary"), Parent(right, "offline", "sampling.set") };
+    Check(Hidden(), "legacy workers have no control UI");
+    File.WriteAllText(statePath, "{");
+    Check(Hidden(), "corrupt control state does not break the tree");
+    Publish(candidates, offset: -20);
+    Check(Hidden(), "expired control state is hidden");
+    Reject(() => tree.SetControlOrder(request), "stale worker cannot accept a change");
+    Publish(candidates, offset: 20);
+    Check(Hidden(), "future control state is hidden");
+    Publish(candidates, paused: true);
+    Check(Hidden(), "paused parents cannot hold primary status");
+    Publish([Parent(left, "primary"), Parent(right, "primary")]);
+    Check(Hidden(), "two primary parents are invalid");
+    Publish([Parent(left), Parent(left)]);
+    Check(Hidden(), "duplicate parents are invalid");
+    Publish([Parent(local)]);
+    Check(Hidden(), "self cannot be a parent");
+    Publish([Parent("gw-invalid")]);
+    Check(Hidden(), "parent must be a gateway identity");
+    Publish([Parent(left, action: "plugin.install")]);
+    Check(Hidden(), "unknown action hidden");
+    Publish([new { gatewayId = left, role = "primary", actions = new[] { "wol.send" }, token = "never-exported" }]);
+    Check(Hidden(), "unexpected worker fields are not projected");
+    Publish(candidates);
+    var control = Tree().GetProperty("mountControl");
+    Check(control.EnumerateObject().Count() == 3 && control.GetProperty("revision").GetInt32() == 0 &&
+        control.GetProperty("parents")[1].GetProperty("actions")[0].GetString() == "sampling.set",
+        "only current public control state is projected");
+    Reject(() => tree.SetControlOrder(Order(0, false, left)), "order must include all parents");
+    Reject(() => tree.SetControlOrder(Order(0, false, left, left)), "order cannot duplicate a parent");
+    Reject(() => tree.SetControlOrder(Order(0, false, local, right)), "order cannot add a parent");
+    Reject(() => tree.SetControlOrder(Order(1, true, left, right)), "unpublished revision is rejected");
+    Reject(() => tree.SetControlOrder(JsonSerializer.SerializeToElement(new { revision = 0, paused = true, order = new[] { left, right },
+        actions = new[] { "sampling.set" } })), "order cannot change grants");
+    Check(!File.Exists(orderPath), "bad requests never create an order");
+    var saved = JsonSerializer.SerializeToElement(tree.SetControlOrder(request));
+    var firstOrder = File.ReadAllText(orderPath);
+    using var stored = JsonDocument.Parse(firstOrder);
+    var policy = stored.RootElement;
+    Check(saved.GetProperty("ok").GetBoolean() && saved.GetProperty("revision").GetInt32() == 1 &&
+        policy.EnumerateObject().Count() == 4 && policy.GetProperty("root").GetString() == local &&
+        policy.GetProperty("revision").GetInt32() == 1 && policy.GetProperty("paused").GetBoolean() &&
+        policy.GetProperty("order")[0].GetString() == right, "order is atomically stored for the designated worker");
+    Reject(() => tree.SetControlOrder(Order(0, false, left, right)), "pending change cannot be overwritten");
+    Check(File.ReadAllText(orderPath) == firstOrder, "pending order preserved while worker has not confirmed it");
+    Publish([Parent(right), Parent(left)], revision: 1, paused: true);
+    Reject(() => tree.SetControlOrder(request), "confirmed change cannot be replayed");
+    tree.SetControlOrder(Order(1, false, right, left));
+    Check(JsonNode.Parse(File.ReadAllText(orderPath))!["revision"]!.GetValue<int>() == 2,
+        "worker acknowledgement unlocks next revision");
 }
 finally { Directory.Delete(root, true); }
 Console.WriteLine($"{passed} adapter ownership checks passed.");

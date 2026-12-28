@@ -1,4 +1,4 @@
-"""Opt-in Gateway federation. Fixed read grants, loopback export and independent pull workers."""
+"""Opt-in Gateway federation. Read grants and optional direct-parent control."""
 import argparse
 import concurrent.futures
 import hmac
@@ -42,26 +42,28 @@ def secret(path):
     return key
 
 
-def access_headers(url, path):
-    # Scope Access credentials to one exact origin and the read-only FCS exporter.
+def access_headers(url, path, *, control=False):
+    # Scope Access credentials to one exact origin and the selected mount endpoint.
     spec = load(path)
     fields(spec, ("hostname", "clientId", "clientSecret"))
     host = spec["hostname"]
     require(isinstance(host, str) and 1 <= len(host) <= 253
             and re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}", host))
-    require(url == "https://" + host + "/mount")
+    require(url == "https://" + host + ("/mount/control" if control else "/mount"))
     for field in ("clientId", "clientSecret"):
         require(isinstance(spec[field], str) and re.fullmatch(r"[A-Za-z0-9._~+/=-]{12,512}", spec[field]))
     return {"CF-Access-Client-Id": spec["clientId"], "CF-Access-Client-Secret": spec["clientSecret"]}
 
 
-def post(url, key, body, timeout=3, *, access_file=None):
+def post(url, key, body, timeout=3, *, access_file=None, control=False):
     # Do not inherit proxy settings or follow redirects with a bearer token.
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
     if access_file is not None:
-        headers.update(access_headers(url, access_file))
+        headers.update(access_headers(url, access_file, control=control))
     u = urlsplit(url)
     require(u.hostname and not (u.username or u.password or u.fragment or u.query))
+    if control:
+        require(u.path == "/mount/control")
     if u.scheme == "https":
         con = http.client.HTTPSConnection(u.hostname, u.port, timeout=timeout, context=ssl.create_default_context())
     else:
@@ -134,7 +136,7 @@ class Export:
         reserved = local_credentials(directory) if directory is not None else set()
         require(1 <= len(config["exports"]) <= 16)
         for grant in config["exports"]:
-            fields(grant, ("peer", "tokenFile", "signals"))
+            fields(grant, ("peer", "tokenFile", "signals"), ("control",))
             peer, rows = gateway_id(grant["peer"]), grant["signals"]
             require(peer != own and peer not in self.grants and 1 <= len(rows) <= 16)
             seen = set()
@@ -151,6 +153,12 @@ class Export:
             if "tokenFile" in self.gateway:
                 require(token != secret(self.gateway["tokenFile"]))
             self.grants[peer] = (token, rows, grant["tokenFile"])
+
+        self.control = None
+        if any("control" in g for g in config["exports"]):
+            from mount_control import Control
+            require(directory is not None)
+            self.control = Control(directory, self, config["exports"])
 
     def read(self, request, authorization):
         fields(request, ("peer", "source"))
@@ -198,8 +206,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            require(self.path == "/mount" and 0 < n <= 512)
-            payload = self.server.grant.read(json.loads(self.rfile.read(n)), self.headers.get("Authorization", ""))
+            grant = self.server.grant
+            if self.path == "/mount/control" and grant.control is not None:
+                require(0 < n <= 2048)
+                handle = grant.control.handle
+            else:
+                require(self.path == "/mount" and 0 < n <= 512)
+                handle = grant.read
+            payload = handle(json.loads(self.rfile.read(n)), self.headers.get("Authorization", ""))
             raw = json.dumps(payload, allow_nan=False).encode()
         except FAILURES:
             self.send_error(403)
@@ -221,7 +235,7 @@ class Mount:
             value = cfg[label]
             require(isinstance(value, str) and value.isprintable() and len(value.encode("utf-16-le")) <= limit * 2)
         require(cfg["name"].strip())
-        fields(cfg["source"], ("url", "tokenFile"), ("accessFile",))
+        fields(cfg["source"], ("url", "tokenFile"), ("accessFile", "controlTokenFile"))
         self.access = {}
         if "accessFile" in cfg["source"]:
             path = cfg["source"]["accessFile"]
@@ -342,9 +356,16 @@ class Route:
         self.mount = mount
         self.status = "unknown"
         self.future = None
+        self.control = None
+        self.renewal = None
+        self.renew_at = 0
 
     def tick(self, pool, now, reachable, adapters):
         enabled = granted(self.mount.cfg, adapters)
+        if (self.control and enabled and reachable and now >= self.renew_at
+                and (self.renewal is None or self.renewal.done())):
+            self.renewal = pool.submit(self.control.heartbeat)
+            self.renew_at = now + 5
         if self.future is not None and self.future.done():
             if not self.cancelled.is_set():
                 self.status = self.future.result()["status"]
@@ -366,7 +387,12 @@ def routes(directory, own, config):
     for mount in mounts:
         require(mount.token not in reserved)
         reserved.add(mount.token)
-    return [Route(m) for m in mounts]
+    result = [Route(m) for m in mounts]
+    for route in result:
+        if "controlTokenFile" in route.mount.cfg["source"]:
+            from mount_control import Parent
+            route.control = Parent(route.mount, reserved)
+    return result
 
 
 def collect(directory, own, config):
@@ -374,7 +400,7 @@ def collect(directory, own, config):
     # never forwards bearer tokens to other gateways or confers permissions.
     validate_grants(config, load(directory / "adapters.json"))
     workers = routes(directory, own, config)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16 + sum(r.control is not None for r in workers)) as pool:
         while True:
             try:
                 adapters = load(directory / "adapters.json")
@@ -398,16 +424,40 @@ def collect(directory, own, config):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("mode", choices=("export", "collect"))
+    cli.add_argument("mode", choices=("export", "collect", "status", "invoke", "receipt"))
     cli.add_argument("directory", type=Path, help="Gateway FCS_DATA directory")
     cli.add_argument("config", type=Path)
+    cli.add_argument("--adapter", help="Direct child adapter ID from collect.json")
+    cli.add_argument("--target", help="Exact authorized action alias")
+    cli.add_argument("--interval", choices=("1000", "5000", "10000", "60000"), help="Set sampling interval in ms")
+    cli.add_argument("--command-id", help="Stable intent ID, required for a receipt")
     args = cli.parse_args()
     own = gateway_id((args.directory / "gateway.id").read_text().strip())
     config = load(args.config)
     if args.mode == "collect":
         collect(args.directory, own, config)
-    else:
-        grant = Export(config, own, args.directory)
+    elif args.mode == "export":
         with ExportServer(("127.0.0.1", config["listenPort"]), Handler) as server:
-            server.grant = grant
-            server.serve_forever()
+            server.grant = Export(config, own, args.directory)
+            control = server.grant.control
+            if control:
+                control.start()
+            try:
+                server.serve_forever()
+            finally:
+                if control:
+                    control.close()
+    else:
+        if (not args.adapter or (args.mode == "receipt" and not args.command_id)
+                or (args.mode == "invoke" and not args.target)):
+            cli.error("Specify --adapter, --target for invoke or --command-id for receipt.")
+        try:
+            validate_grants(config, load(args.directory / "adapters.json"))
+            selected, = [r for r in routes(args.directory, own, config) if r.mount.header["adapterId"] == args.adapter]
+            require(selected.control is not None)
+            response = selected.control.command(args)
+        except FAILURES:
+            cli.exit(1, "Control unavailable or denied. If a command ID was issued, check its receipt before acting.\n")
+        print(json.dumps(response))
+        if response.get("status") in ("rejected", "unknown"):
+            cli.exit(1)
