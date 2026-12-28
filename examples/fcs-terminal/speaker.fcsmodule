@@ -1,0 +1,6 @@
+{
+  "protocol": "fcs-io/1",
+  "id": "speaker",
+  "driver": "box-speaker",
+  "port": "dac"
+}
