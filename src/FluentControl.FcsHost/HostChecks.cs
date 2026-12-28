@@ -32,6 +32,18 @@ internal static class HostChecks
             Check(handler.Requests == count); // Client count does not multiply physical collection.
             Check(first.GetProperty("result").GetProperty("data").GetArrayLength() == 1);
             Check(first.GetProperty("receivedAtUtc").TryGetDateTimeOffset(out _));
+            var humidity = JsonSerializer.SerializeToElement(host.Node("test-node", "data.read",
+                JsonSerializer.SerializeToElement(new { sensorId = "climate-01", signalId = "humidity" })));
+            var values = humidity.GetProperty("result").GetProperty("data");
+            Check(values.GetArrayLength() == 1 && values[0].GetProperty("value").GetInt32() == 53);
+            var empty = JsonSerializer.SerializeToElement(new { data = Array.Empty<object>() });
+            Check(GatewayHost.FilterData(empty, FcsNode.Arguments("data.read", default)).Length == 0);
+            try { GatewayHost.FilterData(empty, args.RootElement); throw new Exception("Unknown sensor accepted."); }
+            catch (InvalidDataException) { }
+            foreach (var op in new[] { "module.list", "module.scan", "module.test", "module.install", "module.remove" })
+                Check(!FcsNode.Routes.ContainsKey(op));
+            try { host.Node("test-node", "module.scan", default); throw new Exception("USB scan exposed on LAN"); }
+            catch (InvalidDataException) { }
             try { host.Node("test-node", "sampling.set", JsonSerializer.SerializeToElement(new { sensorId = "ambient-01", enabled = true, intervalMs = 1000 })); throw new Exception("Write exposed"); }
             catch (InvalidDataException) { }
             Check(handler.GatewayRequests == 0); // No dashboard requests during normal acquisition.
@@ -120,7 +132,13 @@ internal static class HostChecks
                 root["extensions"] = new Dictionary<string, object> { ["fcs.gateway"] = new { role = "gateway" } };
             }
             if (request.RequestUri.AbsolutePath == "/v2/data")
-            { root["data"] = new[] { new { sensorId = "ambient-01", signalId = "illuminance", value = 42, unit = "lx", valueType = "number", valid = true, fresh = true } }; Read.TrySetResult(); }
+            {
+                root["data"] = new[] {
+                    new { sensorId = "ambient-01", signalId = "illuminance", value = 42, unit = "lx", valueType = "number", valid = true, fresh = true },
+                    new { sensorId = "climate-01", signalId = "humidity", value = 53, unit = "%", valueType = "number", valid = true, fresh = true }
+                };
+                Read.TrySetResult();
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(root)) });
         }
     }

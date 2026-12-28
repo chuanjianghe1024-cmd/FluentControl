@@ -1,5 +1,15 @@
 # 更新记录
 
+## Unreleased — S3 桌面助手 / S3 desktop assistant
+
+- [桌面助手](docs/fcs-terminal.md)新增四种输入输出模块清单、USB 调试工具、Windows/Linux 挂载进程与可选的按住说话查询。独立和挂载模式共用固件。语音默认关闭。需配套 BOX-3 固件，待实机验收。
+- The BOX-3 preview adds I/O profiles, USB diagnostics, a Windows/Linux parent link and opt-in push-to-talk queries. Both modes share one firmware. Physical validation is pending.
+
+## Unreleased — C3 硬件模块 / C3 hardware modules
+
+- Windows Gateway 新增[硬件模块](docs/fcs-hardware-modules.md)，支持 USB 扫描、安装预设或本地清单、试读、分模块采样和卸载。无光照模块的 C3 也可管理。需配套固件，待实机验证。
+- Manage C3 modules over Windows USB, including nodes without light sensors. Install data-only bindings, test readings and configure individual sampling. LAN and Linux retain read-only access.
+
 ## Unreleased — FCS 设备树与可选共享 / Device tree and optional sharing
 
 - [挂载控制](docs/fcs-mount-v2.md)新增独立令牌、候选排序、暂停、15 秒租约和动作回执。Opt-in direct parent control adds ordered failover, pause and durable receipts for preset WoL and Windows USB sampling.

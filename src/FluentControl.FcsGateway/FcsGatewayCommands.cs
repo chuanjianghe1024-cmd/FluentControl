@@ -108,11 +108,18 @@ internal static class FcsGatewayCommands
                 {
                     var command = Field(root, "command");
                     arguments = FcsNode.Arguments(command, arguments);
+                    // A commissioning operation must not silently switch from the
+                    // selected USB board to a LAN endpoint with the same identity.
+                    var transport = Field(root, "transport");
+                    if (transport is not ("" or "usb" or "lan") ||
+                        (transport != "" && FcsAdapters.IsExternal(identity)))
+                        throw new InvalidDataException("Unsupported node transport.");
                     if (FcsAdapters.IsExternal(identity)) return new(registry.Adapters.Node(identity, command, arguments));
                     if (!GatewayRegistry.ValidId(identity)) throw new InvalidDataException("Invalid device identity.");
                     JsonElement frame;
                     string via;
-                    if (FcsNode.Routes.ContainsKey(command) && registry.HasLan(identity) && !registry.HasRecentUsb(identity))
+                    var autoLan = transport == "" && FcsNode.Routes.ContainsKey(command) && registry.HasLan(identity);
+                    if (transport == "lan" || (autoLan && !registry.HasRecentUsb(identity)))
                     { frame = await registry.ReadNodeAsync(identity, command, arguments, cancel); via = "lan"; }
                     else
                     {
@@ -122,7 +129,7 @@ internal static class FcsGatewayCommands
                             frame = reply.Frame; via = "usb";
                             registry.ReportUsb(new[] { new UsbDevice(reply.Port, identity) });
                         }
-                        catch (Exception ex) when (FcsNode.Routes.ContainsKey(command) && registry.HasLan(identity) &&
+                        catch (Exception ex) when (autoLan &&
                             ex is IOException or TimeoutException or UnauthorizedAccessException)
                         { frame = await registry.ReadNodeAsync(identity, command, arguments, cancel); via = "lan"; }
                     }
@@ -163,9 +170,24 @@ internal static class FcsGatewayCommands
                     var model = await CapabilitiesAsync(identity, port, registry, usb, cancel);
                     if (!FcsSignalCatalog.Supports(model, sensor, signal))
                         return new(new { protocol = Protocol, error = "unknown_signal" });
-                    // Existing firmware exposes only the illuminance READ frame.
-                    // Other capabilities are discoverable but not pretended readable.
-                    if (signal != "illuminance")
+                    if (model.NodeV2)
+                    {
+                        var filter = JsonSerializer.SerializeToElement(new { sensorId = sensor, signalId = signal, mode = "fresh" });
+                        var transport = model.Endpoints.Single();
+                        JsonElement frame;
+                        if (transport == "lan") frame = await registry.ReadNodeAsync(identity, "data.read", filter, cancel);
+                        else
+                        {
+                            var reply = await usb.NodeAsync(port, identity, "data.read", filter, cancel);
+                            frame = reply.Frame;
+                            registry.ReportUsb(new[] { new UsbDevice(reply.Port, identity) });
+                        }
+                        var row = FcsSignalCatalog.SignalValue(frame, model, sensor, signal);
+                        return new(new { protocol = Protocol, deviceId = identity, sensorId = sensor,
+                            signalId = signal, unit = row.GetProperty("unit"), value = row.GetProperty("value"),
+                            timestamp = DateTimeOffset.UtcNow, transport });
+                    }
+                    if (!FcsSignalCatalog.LegacyLight(sensor, signal))
                         return new(new { protocol = Protocol, error = "signal_read_not_implemented" });
                     var (reading, via) = await ReadSampleAsync(identity, port, registry, usb, cancel);
                     return new(new { protocol = Protocol, deviceId = identity, sensorId = sensor,

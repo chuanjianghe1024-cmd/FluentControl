@@ -1,0 +1,6 @@
+{
+  "protocol": "fcs-io/1",
+  "id": "microphone",
+  "driver": "box-mic",
+  "port": "adc"
+}

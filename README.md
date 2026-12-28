@@ -1,7 +1,7 @@
 ![FluentControl — Windows DDC/CI monitor brightness, system audio, mouse and desktop controls](docs/assets/social-preview.png)
 
-> **FCS 硬件路线（2026-10-29）：** 新增设备统一采用 ESP32-C3。CH552 停止新增功能，已有固件与旧读取路径保留；不承诺新版节点订阅、插件或恢复支持。
-> **FCS hardware direction:** New devices target ESP32-C3. CH552 feature development is frozen; existing firmware and legacy reading paths remain, without new node-subscription, plugin or recovery support.
+> **FCS 硬件路线（2026-12-28）**　传感器节点使用 ESP32-C3，桌面助手预览使用 ESP32-S3-BOX-3。CH552 停止新增功能，已有固件与旧读取路径保留；不承诺新版节点订阅、插件或恢复支持。
+> **FCS hardware**　Sensor nodes target ESP32-C3. The desktop assistant preview targets ESP32-S3-BOX-3. CH552 retains its existing firmware and legacy readers only.
 
 # FluentControl · 聚合控制
 
@@ -99,6 +99,10 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 6. **验证后启用**：先保持自动调节关闭，确认设备身份、光照读数随遮挡/照明变化、断开后显示离线、重连后恢复；再确认显示器可手动调光，显式开启自动亮度并检查上下限、HDR 限制和手动接管。记录 FC、固件、Gateway（如用）、模型版本及测试结果。
 
 **当前状态：FCSD 尚无已发布附件，因此上述完整下载自制流程尚未开放。** FC 的已发布版本、开发分支功能和未来固件包不能视为同一套已验证组合；公开的完整接线/首次安装资料、首个固件及按需 Gateway 包、实机联调仍需补齐。L7 外壳实物配合及生产摆盘也仍待验证。下载 GitHub 自动生成的 Source code ZIP 不能代替固件包。
+
+**S3 桌面助手开发预览**　[ESP32-S3-BOX-3 配置与验证](docs/fcs-terminal.md)涵盖屏幕、触控、麦克风和扬声器。S3 可独立读取 C3，也能挂载到上级 Gateway、回显指定读数并通过可选的本地语音服务提问。FC 沿用勾选订阅。
+
+**C3 通用固件开发预览**　[模块规范与接线示例](docs/fcs-hardware-modules.md)覆盖 BH1750、SHT40、干接点与 PIR。配套 Windows Gateway 可通过 USB 安装清单、试读和设置采样。尚未发布，待实机验证。
 
 ### 后续方向
 
@@ -214,6 +218,10 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 6. **Validate, then enable**: leave automation off initially. Verify device identity, readings that respond to light/shade, offline status after disconnect and recovery after reconnect. Confirm manual monitor brightness control before explicitly enabling automation; check limits, HDR restrictions and manual override. Record the FC, firmware, Gateway (if used) and model versions with test results.
 
 **Current status: FCSD has no published assets, so the complete download-and-build workflow is not available yet.** Released FC versions, development-branch features and future firmware packages are not a single validated combination. Complete public wiring/first-install instructions, initial firmware and any required Gateway packages, and physical end-to-end validation remain pending. L7 physical fit and production plates also need validation. GitHub's generated Source code ZIP is not a firmware package.
+
+**S3 desktop assistant preview**　The [BOX-3 guide](docs/fcs-terminal.md) covers display, touch, microphone and speaker modules. Run a standalone Gateway with local C3 readings or attach it to a parent for two-way telemetry and optional voice queries. FC keeps its existing subscriptions.
+
+**C3 firmware preview**　The [module guide](docs/fcs-hardware-modules.md) covers BH1750, SHT40, dry contacts and PIR. Matching Windows Gateway builds can install bindings, test readings and set sampling via USB. Unreleased, physical acceptance pending.
 
 ### Roadmap
 

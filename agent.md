@@ -2,11 +2,11 @@
 
 ## 硬件路线调整（2026-10-29）
 
-后续新增硬件与设备端能力统一面向 ESP32-C3。CH552 停止新增功能，仅保留已有源码、HEX、接线、测试资料与既有 USB 读取实现；不删除历史版本或旧设备配置。
+传感器节点与通用采集模块继续面向 ESP32-C3。2026-12-28 增加 ESP32-S3-BOX-3 桌面交互终端，使用单独的固件、I/O 清单与刷写流程。CH552 停止新增功能，仅保留已有源码、HEX、接线、测试资料与既有 USB 读取实现；不删除历史版本或旧设备配置。
 
 CH552 不再安排 fcs-node/2、新版勾选订阅适配、插件、规则、Wi-Fi、HA 或 Gateway 恢复支持；旧固件配合原有兼容版本/工具使用，不承诺新版节点管理支持。此前审视清单中的“CH552 新订阅兼容适配”任务取消，不再作为 C3 发布阻塞项。保留已有检查用于防止误删或破坏，不新增 CH552 功能验收。C3 仍须完成恢复、长期运行、WoL 与联动的实机验收。
 
-旧协议清理不得顺带删除保留的 CH552 实现、资料或现有读取路径。RP2040 既有内容也保留，后续新硬件选型以 C3 为准。
+旧协议清理不得顺带删除保留的 CH552 实现、资料或现有读取路径。RP2040 既有内容也保留，新传感器主板选型以 C3 为准。
 
 本文件是桌面仓库统一维护的工程与 AI 协作指南，适用于整个仓库。`AGENTS.md` 是自动发现入口；修改规则时只维护本文件。
 
@@ -337,6 +337,14 @@ FcsSubscriptions 是 Windows/Linux 共用实时值入口；FC、脚本、ROS 导
 ## 2026-11-24 C3 无线接入桥预览
 
 FCS 私有固件增加默认关闭的 bridge.configure/status/read 与 ESP-NOW/BTHome 接收。FC 仓库仅增加管理页 USB 配置与可信 Python c3_bridge_adapter，复用 kind=custom、固定 grant、RAM 新鲜度与 subscriptions.read；不改物理清单、不增加 FC 第二个设备管理入口。操作与限额见 docs/fcs-wireless-bridge.md；BTHome 明文来源不是认证身份，管理页暂为 JSON 配置，worker 不自动启停/打包，射频/恢复/持续运行待实测。
+
+## 2026-12-28 S3 桌面助手预览
+
+见 [S3 输入输出和接入协议](docs/fcs-terminal.md)。`terminal_usb.py` 仅对显式选择并通过能力检查的 BOX-3 配置。`terminal_gateway.py` 通过既有挂载采集器和订阅读取桥接，`terminal_assist.py` 只访问已配置的本机语音服务。避免向终端下发管理凭据、开放远程解除静音、自动转发回传读数或授予模型写权限。C3 恢复程序不处理 S3。运行 `python -m unittest discover -s tests/fcs-adapters -v`，另测真实硬件。
+
+## 2026-12-28 C3 通用硬件模块开发预览
+
+见 docs/fcs-hardware-modules.md、examples/fcs-modules。通过 Windows Gateway 显式 USB node.request 核对设备、操作目录和清单。安装只绑定板载驱动，禁止透传脚本或任意 GPIO。LAN 和 Linux 禁止 module.*，继续使用 sensors.list / data.read。FC 只消费光照订阅，不增加设备管理入口。修改预设时同步 FcsNode、管理页、tests/fcs-manager/modules.cjs 和固件契约。实机待验证。
 
 ## 2026-12-26 FCS 设备树与可选网站连接（未发布）
 

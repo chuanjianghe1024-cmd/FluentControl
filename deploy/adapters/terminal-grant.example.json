@@ -1,0 +1,60 @@
+{
+  "listenPort": 18767,
+  "adapters": [
+    {
+      "id": "terminal",
+      "kind": "gateway",
+      "enabled": false,
+      "signals": [
+        {
+          "deviceId": "ext-terminal-desk",
+          "sensorId": "ambient-01",
+          "signalId": "illuminance",
+          "valueType": "number",
+          "unit": "lx",
+          "staleMilliseconds": 5000
+        },
+        {
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "muted",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "display",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "touch",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "microphone",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "speaker",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        }
+      ]
+    }
+  ]
+}

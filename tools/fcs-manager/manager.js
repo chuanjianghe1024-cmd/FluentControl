@@ -554,6 +554,7 @@ async function openDevice(item) {
     $('rule-json').value='{"rules":[]}';
     for (const id of ['password','ssid','plugin-file','bridge-config']) $(id).value='';
     $('networks').replaceChildren();
+    $('modules').hidden=!usbAvailable(d);
     text('device-title',d.deviceId);
     text('routes',routes(d));
     for (const id of ['usb-controls','wifi-scan','plugins','rules']) $(id).disabled=!usbAvailable(d);
@@ -570,7 +571,7 @@ async function openDevice(item) {
     finally {working=false;controls();}
 }
 
-async function showSensors(){const data=await node('sensors.list');inventories.set(selected.deviceId,{...inventories.get(selected.deviceId),sensors:data.sensors});$('sensor-list').replaceChildren();for(const s of data.sensors){const line=el('div',s.model+' · '+s.id+' · '+s.driver.status);for(const enabled of [true,false]){const toggle=el('button',enabled?'启用 1 秒后台采样':'停用后台采样');toggle.disabled=!usbAvailable(selected);toggle.onclick=async()=>{if(working||!confirm('确认'+toggle.textContent+'？'))return;working=true;toggle.disabled=true;try{text('details',await node('sampling.set',{sensorId:s.id,enabled,intervalMs:1000}));}catch(e){text('details',e.message)}finally{working=false;toggle.disabled=!usbAvailable(selected)}};line.append(toggle);}$('sensor-list').append(line);}text('details',data)}
+async function showSensors(query=node){const data=await query('sensors.list');inventories.set(selected.deviceId,{...inventories.get(selected.deviceId),sensors:data.sensors});$('sensor-list').replaceChildren();for(const s of data.sensors){const line=el('div',s.model+' · '+s.id+' · '+s.driver.status);for(const enabled of [true,false]){const toggle=el('button',enabled?'启用 1 秒后台采样':'停用后台采样');toggle.disabled=!usbAvailable(selected);toggle.onclick=async()=>{if(working||!confirm('确认'+toggle.textContent+'？'))return;working=true;toggle.disabled=true;try{text('details',await node('sampling.set',{sensorId:s.id,enabled,intervalMs:1000}));}catch(e){text('details',e.message)}finally{working=false;toggle.disabled=!usbAvailable(selected)}};line.append(toggle);}$('sensor-list').append(line);}text('details',data)}
 async function plugins(){const r=await node('plugin.list');pluginItems=r.plugins||[];$('plugin-id').replaceChildren();for(const p of pluginItems){const o=el('option',p.id+' · '+(p.enabled?'启用':'停用'));o.value=p.id;$('plugin-id').append(o)}$('plugin-id').onchange=()=>{$('plugin-settings').value=JSON.stringify(pluginItems.find(p=>p.id===$('plugin-id').value)?.settings||{},null,2)};$('plugin-id').onchange();text('details',r)}
 button('refresh',()=>list());button('scan',()=>list(true));button('sensors',showSensors);button('plugins',plugins);button('rules',async()=>{const r=await node('rules.list');$('rule-json').value=JSON.stringify({rules:r.rules||[]},null,2);text('details',r)});
 button('wifi-scan',async()=>{const r=await manage('wifi.scan');$('networks').replaceChildren();for(const n of r.networks||[]){const o=el('option','');o.value=n.ssid;$('networks').append(o)}text('details',r)});
@@ -627,3 +628,271 @@ setInterval(async()=>{
     catch(e) { if(!host)text('status',e.message); }
     finally { polling=false; }
 },15000);
+
+// A module is a small data-only binding to a driver already on the C3.
+// Keep this flow separate from trusted, executable plugin uploads.
+const presets = new Map([
+    ['bh1750',{name:'BH1750 光照',id:'ambient-01',addresses:[35,92],signals:['illuminance']}],
+    ['sht40',{name:'SHT40 温湿度',id:'climate-01',addresses:[68],signals:['temperature','humidity']}],
+    ['contact',{name:'门磁 / 按钮',id:'door-01',port:'d1',signals:['closed']}],
+    ['pir',{name:'PIR 人体感应',id:'motion-01',port:'d2',signals:['motion']}]
+]);
+const modulePanel=$('module-panel');
+const hexAddress=n=>'0x'+n.toString(16).padStart(2,'0').toUpperCase();
+const gpioName=port=>port==='d1'?'D1 · GPIO5':'D2 · GPIO6';
+const moduleName=m=>presets.get(m.driver).name+' · '+m.id+' · '+
+    (m.port==='i2c0'?hexAddress(m.address):gpioName(m.port)+(m.activeLow?' · 低有效':' · 高有效'));
+let moduleCatalog=[], bindings=[], moduleLimit=0, moduleWarning='';
+const binding=()=>bindings.find(m=>m.id===$('module-selected').value);
+const supportsModuleOp=command=>moduleCatalog.some(op=>op.id===command && op.state==='available' &&
+    op.access===(['module.install','module.remove','sampling.set'].includes(command)?'write':'read') &&
+    Array.isArray(op.transports) && op.transports.includes('usb'));
+
+async function moduleRequest(command,args={}) {
+    const d=selected;
+    if (!usbAvailable(d) || !modulePanel.open) throw Error('请通过 USB 连接该设备');
+    if (command!=='operations.list' && !supportsModuleOp(command))
+        throw Error('固件未开放此 USB 操作，请检查设备版本');
+    const reply=await rpc('node.request',{deviceId:d.deviceId,port:d.usbPort,transport:'usb',command,arguments:args});
+    const r=reply.result;
+    if (d!==selected || reply.transport!=='usb' || r?.protocol!=='fcs-node/2' || r.deviceId!==d.deviceId)
+        throw Error('USB 连接或设备身份已变更，请重新扫描设备');
+    if (r.ok!==true) {
+        const code=r.error?.code;
+        const hint=new Map([
+            ['module_in_use','请先解除引用此模块的规则'],
+            ['resource_conflict','地址或引脚已被其他模块使用'],
+            ['sensor_crc','数据校验失败，请断电检查接线'],
+            ['module_io','未收到有效读数，请断电检查接线、地址与模块型号'],
+            ['storage_error','模块配置未能保存，请检查设备存储']
+        ]).get(code);
+        throw Error(hint?hint+' · '+code:code||'模块请求失败');
+    }
+    return r;
+}
+
+function moduleStatus(note,warning=false) {
+    $('module-status').className=warning?'warn':'';
+    text('module-status',note);
+}
+
+function moduleAction(id,run) {
+    $(id).onclick=async()=>{
+        if (working || !usbAvailable(selected)) return;
+        working=true;
+        controls();
+        for (const name of ['module-close','module-content','module-refresh']) $(name).disabled=true;
+        moduleStatus('正在读取或更新模块…');
+        try { await run(); }
+        catch(e) { if (modulePanel.open) moduleStatus(e.message,true); }
+        finally {
+            working=false;
+            for (const name of ['module-close','module-content','module-refresh']) $(name).disabled=false;
+            controls();
+        }
+    };
+}
+function clearModuleSelection() {
+    $('module-readings').replaceChildren();
+    $('module-sampling').hidden=true;
+    $('module-interval').value='';
+    $('module-enabled').checked=false;
+}
+function clearModules() {
+    clearModuleSelection();
+    moduleCatalog=[]; bindings=[]; moduleLimit=0; moduleWarning='';
+    $('module-content').hidden=true;
+    $('module-file').value='';
+    $('module-id').value='';
+    text('module-addresses','');
+    for(const id of ['module-selected','module-driver','module-port']) $(id).replaceChildren();
+}
+modulePanel.oncancel=e=>{ if (working) e.preventDefault(); };
+$('module-close').onclick=()=>{ if (!working) modulePanel.close(); };
+modulePanel.onclose=()=>{clearModules();text('module-device','');moduleStatus('');};
+$('module-selected').onchange=()=>{
+    clearModuleSelection();
+    moduleStatus('已选择 '+binding().id+'。可独立试读或查看采样设置。');
+};
+
+function selectPreset() {
+    const driver=$('module-driver').value, p=presets.get(driver);
+    $('module-file-label').hidden=!!p;
+    $('module-id-label').hidden=$('module-port-label').hidden=!p;
+    $('module-polarity-label').hidden=!p||!!p.addresses;
+    $('module-file').value='';
+    $('module-port').replaceChildren();
+    $('module-id').value=p?.id||'';
+    if (!p) {
+        text('module-help','选择 .fcsmodule 文件。确认前不会向设备写入配置。');
+        return;
+    }
+    text('module-port-title',p.addresses?'I²C 地址':'信号引脚');
+    for (const x of p.addresses||['d1','d2'])
+        $('module-port').add(new Option(p.addresses?hexAddress(x):gpioName(x),String(x)));
+    if (!p.addresses) {
+        $('module-port').value=p.port;
+        $('module-polarity').value=driver==='contact'?'low':'high';
+    }
+    text('module-help',p.addresses?'同一总线上的模块须使用不同地址。':
+        driver==='contact'?'干接点一端接 GND，另一端接信号引脚。已启用内部上拉。':'请将 3.3 V 数字输出接到所选引脚，并按模块规格选择有效电平。');
+}
+$('module-driver').onchange=selectPreset;
+
+function checkManifest(m) {
+    const p=presets.get(m?.driver);
+    if (m?.protocol!=='fcs-module/1' || !p || Object.keys(m).length!==5 ||
+        typeof m.id!=='string' || !/^[a-z][a-z0-9-]{0,31}$/.test(m.id) ||
+        (m.id==='ambient-01'&&m.driver!=='bh1750') ||
+        (p.addresses ? m.port!=='i2c0'||!p.addresses.includes(m.address)
+                     : !['d1','d2'].includes(m.port)||typeof m.activeLow!=='boolean'))
+        throw Error('请核对清单中的驱动、ID、地址或引脚。ID 使用小写字母开头，仅限小写字母、数字和短横线。');
+    return m;
+}
+async function requestedModule() {
+    const driver=$('module-driver').value;
+    if (driver==='file') {
+        const file=$('module-file').files[0];
+        if (!file || !/\.fcsmodule$/i.test(file.name) || file.size>512)
+            throw Error('请选择最多 512 字节的 .fcsmodule 清单');
+        const raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+        // The schema is flat. Count members before JSON.parse collapses duplicate keys.
+        if (raw.replace(/"(?:\\.|[^"\\])*"/g,'').split(':').length!==6)
+            throw Error('清单必须恰好包含五个字段，不允许重复字段或额外代码');
+        return checkManifest(JSON.parse(raw));
+    }
+    const profile={protocol:'fcs-module/1',driver,id:$('module-id').value};
+    const port=$('module-port').value;
+    return checkManifest(presets.get(driver)?.addresses?
+        {...profile,port:'i2c0',address:Number(port)}:
+        {...profile,port,activeLow:$('module-polarity').value==='low'});
+}
+
+function renderBindings(rows,preferred) {
+    if (!Array.isArray(rows) || rows.length>moduleLimit) throw Error('模块数量异常，请重新读取');
+    bindings=rows.map(checkManifest);
+    $('module-selected').replaceChildren(...bindings.map(m=>new Option(moduleName(m),m.id)));
+    if (bindings.some(m=>m.id===preferred)) $('module-selected').value=preferred;
+    $('module-bound').hidden=!bindings.length;
+    $('module-empty').hidden=!!bindings.length;
+    $('module-add').open=!bindings.length;
+    text('module-count',bindings.length+' / '+moduleLimit);
+    $('module-install').disabled=!supportsModuleOp('module.install')||bindings.length>=moduleLimit;
+    $('module-scan').disabled=!supportsModuleOp('module.scan');
+    $('module-test').disabled=!supportsModuleOp('module.test');
+    $('module-remove').disabled=!supportsModuleOp('module.remove');
+    $('module-get').disabled=!supportsModuleOp('sampling.get');
+    $('module-set').disabled=!supportsModuleOp('sampling.set');
+    clearModuleSelection();
+}
+async function loadModules() {
+    const preferred=binding()?.id;
+    clearModules();
+    const {operations}=await moduleRequest('operations.list');
+    if (!Array.isArray(operations)) throw Error('无法确认 USB 操作能力');
+    moduleCatalog=operations;
+    if (!supportsModuleOp('module.list')) throw Error('此固件不支持硬件模块管理，请使用支持 fcs-module/1 的 C3 固件。');
+    const {modules,drivers,limit,warning}=await moduleRequest('module.list');
+    if (!Array.isArray(drivers)||!Number.isInteger(limit)||limit<1||limit>4) throw Error('模块目录无效');
+    moduleLimit=limit;
+    renderBindings(modules,preferred);
+    for (const [id,p] of presets) if (drivers.includes(id)) $('module-driver').add(new Option(p.name,id));
+    $('module-driver').add(new Option('导入本地清单','file'));
+    selectPreset();
+    $('module-content').hidden=false;
+    if (warning) moduleWarning='模块配置异常，写入可能替换原有配置 · '+warning;
+    moduleStatus(moduleWarning||'已读取模块。试读不会更改后台采样设置。',!!moduleWarning);
+}
+moduleAction('modules',async()=>{
+    text('module-device',selected.deviceId+' · '+selected.usbPort);
+    modulePanel.showModal();
+    await loadModules();
+});
+moduleAction('module-refresh',loadModules);
+moduleAction('module-scan',async()=>{
+    text('module-addresses','');
+    const {addresses}=await moduleRequest('module.scan');
+    if (!Array.isArray(addresses)||addresses.some(n=>!Number.isInteger(n)||n<8||n>119))
+        throw Error('I²C 地址列表无效');
+    text('module-addresses',addresses.length?'已应答 · '+addresses.map(hexAddress).join('、'):'未发现应答地址');
+    moduleStatus('已完成扫描，请按实物确认型号。');
+});
+
+async function changeBinding(command,args,preferred) {
+    // Until confirmed, an interrupted write leaves the configuration unknown.
+    $('module-content').hidden=true;
+    inventories.delete(selected.deviceId);
+    health.delete(selected.deviceId);
+    $('sensor-list').replaceChildren();
+    text('details','请重新读取传感器以确认当前配置。');
+    const result=await moduleRequest(command,args);
+    renderBindings(result.modules,preferred);
+    if (command==='module.install' ? !bindings.some(m=>Object.keys(args.module).every(k=>m[k]===args.module[k]))
+                                  : bindings.some(m=>m.id===args.sensorId))
+        throw Error('模块变更未确认，请重新读取。');
+    moduleWarning='';
+    $('module-content').hidden=false;
+    moduleStatus(command==='module.install'?'模块已安装。请试读一次，确认接线和读数。':'已卸载模块。');
+    try { await showSensors(moduleRequest); }
+    catch(e) { if (host) text('details','重新读取传感器失败，'+e.message); }
+}
+moduleAction('module-install',async()=>{
+    const m=await requestedModule();
+    if (![...$('module-driver').options].some(o=>o.value===m.driver)) throw Error('固件没有声明此驱动');
+    for (const installed of bindings) {
+        if (installed.id===m.id) throw Error('此 ID 已安装，请选择其他 ID 或先卸载旧模块。');
+        if (installed.port===m.port && installed.address===m.address) throw Error('该地址或引脚已被 '+installed.id+' 占用');
+    }
+    if (!confirm((moduleWarning?moduleWarning+'\n':'')+'确认安装到 '+selected.deviceId+'？\n'+moduleName(m))) return moduleStatus('已取消安装。');
+    await changeBinding('module.install',{module:m},m.id);
+});
+moduleAction('module-remove',async()=>{
+    const m=binding();
+    if (!confirm('确认从 '+selected.deviceId+' 卸载模块？关联订阅将失去此信号。\n'+moduleName(m)))
+        return moduleStatus('已取消卸载。');
+    await changeBinding('module.remove',{sensorId:m.id});
+});
+moduleAction('module-test',async()=>{
+    const m=binding(), signals=presets.get(m.driver).signals;
+    $('module-readings').replaceChildren();
+    const {data,durationMs}=await moduleRequest('module.test',{sensorId:m.id});
+    if (!Array.isArray(data)||data.length!==signals.length||!Number.isInteger(durationMs)||durationMs<0)
+        throw Error('试读回执无效');
+    const units={illuminance:'lx',temperature:'Cel',humidity:'%',closed:'1',motion:'1'};
+    const cards=signals.map(id=>{
+        const row=data.find(s=>s.sensorId===m.id && s.signalId===id);
+        const binary=m.driver==='contact'||m.driver==='pir';
+        if (!row || row.unit!==units[id] || row.valid!==true || row.fresh!==true ||
+            (binary?row.valueType!=='boolean'||typeof row.value!=='boolean':row.valueType!=='number'||!Number.isFinite(row.value)))
+            throw Error('没有有效的新读数，请核对接线和型号。');
+        const tile=el('div','','tile');
+        const value=binary?String(row.value):row.value+' '+row.unit;
+        tile.append(el('small',id),el('strong',value));
+        return tile;
+    });
+    $('module-readings').replaceChildren(...cards);
+    moduleStatus(m.id+' 试读成功 · '+durationMs+' ms');
+});
+moduleAction('module-get',async()=>{
+    const sensorId=binding().id;
+    $('module-sampling').hidden=true;
+    const sample=(await moduleRequest('sampling.get',{sensorId})).sampling?.find(s=>s.sensorId===sensorId);
+    if (!sample || sample.supported===false || typeof sample.enabled!=='boolean' || !Number.isInteger(sample.intervalMs))
+        throw Error('无法读取该模块的采样设置。');
+    $('module-enabled').checked=sample.enabled;
+    $('module-interval').value=sample.intervalMs;
+    $('module-sampling').hidden=false;
+    moduleStatus(sensorId+' · 已读取采样设置。');
+});
+moduleAction('module-set',async()=>{
+    const sensorId=binding().id, enabled=$('module-enabled').checked, intervalMs=$('module-interval').valueAsNumber;
+    if (!Number.isInteger(intervalMs)||intervalMs<200||intervalMs>86400000)
+        throw Error('采样周期必须为 200 至 86400000 毫秒的整数。');
+    if (!confirm('确认'+(enabled?'启用':'停用')+' '+sensorId+' 的后台采样，周期 '+intervalMs+' 毫秒？'))
+        return moduleStatus('已取消保存。');
+    const response=await moduleRequest('sampling.set',{sensorId,enabled,intervalMs});
+    if (!response.sampling?.some(s=>s.sensorId===sensorId&&s.enabled===enabled&&s.intervalMs===intervalMs))
+        throw Error('采样设置未确认，请重新读取。');
+    health.delete(selected.deviceId);
+    moduleStatus(sensorId+' · 采样设置已确认。');
+});

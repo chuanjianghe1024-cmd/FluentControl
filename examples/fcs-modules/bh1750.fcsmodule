@@ -1,0 +1,7 @@
+{
+  "protocol": "fcs-module/1",
+  "id": "ambient-01",
+  "driver": "bh1750",
+  "port": "i2c0",
+  "address": 35
+}

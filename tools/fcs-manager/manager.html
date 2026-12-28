@@ -95,6 +95,17 @@ dialog::backdrop{background:#14272a66}
 fieldset{border:1px solid var(--stroke);border-radius:10px;min-width:0}
 fieldset:disabled{opacity:.8}
 #sensor-list button{margin:6px;font-size:14px}
+#module-panel{max-width:690px}
+#module-panel fieldset{margin:0;padding:0;border:0}
+#module-panel .bar{margin:10px 0}
+#module-panel label{margin:0}
+#module-panel h3{font-size:16px}
+#module-panel summary{font-weight:600;font-size:16px;color:var(--accent);cursor:pointer}
+#module-panel details{padding:12px 0;border-block:1px solid var(--stroke);margin-top:14px}
+#module-panel input:not([type=checkbox]),#module-panel select{display:block;width:100%;margin:4px 0}
+.module-fields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));margin:10px 0;align-items:end}
+#module-status{padding:10px 12px;background:var(--base);border-radius:8px;white-space:pre-wrap;font-size:14px}
+#module-readings .tile{flex:1 1 130px}
 @media(max-width:800px){
  .wrap{padding:0 12px}
  #devices{grid-template-columns:minmax(0,1fr)}
@@ -179,7 +190,7 @@ fieldset:disabled{opacity:.8}
 </dialog>
 
 <dialog id="node-config"><h2>添加 / 更新局域网设备</h2><p>输入 C3 的稳定设备 ID 与局域网 IPv4。保存后自动采集并验证身份，无需重启网关。</p><label>设备 ID <input id="node-id" maxlength="80"></label><label>设备 IP <input id="node-ip" placeholder="192.168.1.42" maxlength="15"></label><button id="save-node">保存设备</button><button id="close-node">关闭</button></dialog>
-<dialog id="detail"><h2 id="device-title"></h2><p id="routes"></p><p id="device-limitations" class="muted"></p><button id="remove-node" hidden>移除此网关中的设备登记</button><div class="bar"><button id="sensors">传感器</button><button id="plugins">设备插件</button><button id="rules">设备规则</button><button id="wifi-scan">扫描 Wi-Fi</button></div>
+<dialog id="detail"><h2 id="device-title"></h2><p id="routes"></p><p id="device-limitations" class="muted"></p><button id="remove-node" hidden>移除此网关中的设备登记</button><div class="bar"><button id="sensors">传感器</button><button id="modules" hidden>硬件模块</button><button id="plugins">设备插件</button><button id="rules">设备规则</button><button id="wifi-scan">扫描 Wi-Fi</button></div>
 <div id="sensor-list"></div><pre id="details"></pre>
 <fieldset id="usb-controls"><legend>USB 管理</legend><label>Wi-Fi SSID <input id="ssid" maxlength="32" list="networks"><datalist id="networks"></datalist></label><label>Wi-Fi 密码 <input id="password" type="password" maxlength="64" autocomplete="off"></label><button id="wifi-save">连接 Wi-Fi</button>
 <div class="bar"><button id="reboot">重启设备</button><button id="factory">恢复出厂设置</button></div>
@@ -189,6 +200,42 @@ fieldset:disabled{opacity:.8}
 <div class="bar"><button id="enable">保存并启用</button><button id="disable">停用</button><button id="run">执行一次</button><button id="rollback">回滚并停用</button><button id="remove">卸载</button><button id="safe">退出安全模式</button></div>
 <label>规则 JSON <textarea id="rule-json">{"rules":[]}</textarea></label><button id="rule-save">保存规则</button></fieldset>
 <div class="bar"><button id="close-detail">关闭</button></div></dialog>
+<dialog id="module-panel" aria-labelledby="module-heading">
+<div class="row"><h2 id="module-heading">硬件模块</h2><button id="module-close">关闭</button></div>
+<small id="module-device"></small>
+<p id="module-status" role="status"></p>
+<fieldset id="module-content" hidden>
+  <div class="row"><h3>已安装模块</h3><span id="module-count" class="pill"></span></div>
+  <p id="module-empty" class="muted">尚未安装模块。请在下方选择型号或导入清单。</p>
+  <div id="module-bound">
+    <select id="module-selected" aria-label="已安装模块"></select>
+    <div class="bar"><button id="module-test" class="primary">试读一次</button><button id="module-get">读取采样设置</button><button id="module-remove" class="warn">卸载模块</button></div>
+    <div id="module-readings" class="bar" aria-live="polite"></div>
+    <div class="bar" id="module-sampling" hidden>
+      <label><input type="checkbox" id="module-enabled"> 后台采样</label>
+      <label>周期（毫秒）<input type="number" id="module-interval" min="200" max="86400000" step="1"></label>
+      <button id="module-set">保存采样</button>
+    </div>
+  </div>
+  <details id="module-add">
+    <summary>添加模块</summary>
+    <p class="muted">请先断电接线。使用 3.3 V 模块，I²C 的 SDA 接 GPIO4，SCL 接 GPIO3。扫描只能确认地址应答，请按实物确认型号。</p>
+    <button id="module-scan">扫描 I²C 地址</button>
+    <small id="module-addresses"></small>
+    <div class="module-fields">
+      <label>模块来源<select id="module-driver"></select></label>
+      <label id="module-id-label">传感器 ID<input id="module-id" autocomplete="off" maxlength="32" spellcheck="false"></label>
+      <label id="module-port-label"><span id="module-port-title"></span><select id="module-port"></select></label>
+      <label id="module-polarity-label">触发电平<select id="module-polarity"><option value="low">低电平有效</option><option value="high">高电平有效</option></select></label>
+    </div>
+    <label id="module-file-label" hidden>本地清单（UTF-8，最多 512 字节）<input id="module-file" type="file" accept=".fcsmodule"></label>
+    <small id="module-help"></small>
+    <div class="bar"><button id="module-install" class="primary">核对并安装</button></div>
+    <small>仅安装与固件内置驱动匹配的配置。清单不能携带脚本。请核对接线、地址与设备身份后再操作。</small>
+  </details>
+</fieldset>
+<div class="bar"><button id="module-refresh">重新读取模块</button></div>
+</dialog>
 <dialog id="gateway"><h2>网关插件 / 脚本</h2><p>这些脚本运行在 Gateway，不占用 C3 存储。当前支持受限脚本包；安装及验证使用网关 CLI。</p><pre id="script-list"></pre><p>创建：<code><span class="script-command">FluentControl.FcsGateway.exe</span> --script-create FILE.json</code></p><p>验证：<code><span class="script-command">FluentControl.FcsGateway.exe</span> --script-validate FILE.json</code></p><p>模拟执行：<code><span class="script-command">FluentControl.FcsGateway.exe</span> --script-test FILE.json SIGNALS.json</code></p><button id="close-gateway">关闭</button></dialog>
 <dialog id="recovery"><h2>USB 重装 C3</h2><p>适用于 4 MB ESP32-C3 + BH1750（SDA GPIO4 / SCL GPIO3）。必须先用 Thonny 首装并初始化 FCS 标识。只接受带标识分区的新版完整恢复 ZIP。</p><p class="warn">重装会清空 Wi-Fi、插件和用户设置。只选择你信任的恢复包。摘要检查用于发现文件损坏，不代表签名认证。</p><p>连接 USB 数据线。若无法连接，按住 BOOT，按一下 RESET 或重新插电，再松开 BOOT；完成后必要时按 RESET。</p><label>USB 端口 <select id="port"></select><button id="ports">刷新端口</button></label><button id="verify-device">验证 FCS 设备（会重启设备）</button><pre id="identity-result">尚未验证；普通 C3 不可重装。</pre><label>完整恢复包 <input id="recovery-file" type="file" accept=".zip"></label><label><input id="erase" type="checkbox">我已确认板型，并同意清空所选设备</label><button id="flash" class="primary" disabled>开始重装</button><pre id="recovery-log"></pre><button id="close-recovery">关闭</button></dialog>
 <script src="/manager.js"></script></body></html>

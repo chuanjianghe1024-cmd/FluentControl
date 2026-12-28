@@ -1,0 +1,40 @@
+{
+  "enabled": false,
+  "gatewayId": "gw-33333333333333333333333333333333",
+  "listen": {
+    "address": "192.168.1.10",
+    "port": 18771,
+    "certificateFile": "/var/lib/fcs-gateway/private/terminal.crt",
+    "keyFile": "/var/lib/fcs-gateway/private/terminal.key"
+  },
+  "tokenFile": "/var/lib/fcs-gateway/private/terminal.token",
+  "mount": {
+    "port": 18772,
+    "tokenFile": "/var/lib/fcs-gateway/private/terminal-mount.token",
+    "status": [
+      "muted",
+      "display",
+      "touch",
+      "microphone",
+      "speaker"
+    ]
+  },
+  "imports": [
+    {
+      "alias": "desk",
+      "signalId": "illuminance"
+    }
+  ],
+  "gateway": {
+    "url": "http://127.0.0.1:8767/rpc",
+    "tokenFile": "/var/lib/fcs-gateway/gateway.token"
+  },
+  "exports": [
+    {
+      "alias": "hall",
+      "deviceId": "c3-REPLACE",
+      "sensorId": "ambient-01",
+      "signalId": "illuminance"
+    }
+  ]
+}

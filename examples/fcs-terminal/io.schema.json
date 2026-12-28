@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FCS ESP32-S3-BOX-3 I/O module",
+  "type": "object",
+  "enum": [
+    {
+      "protocol": "fcs-io/1",
+      "id": "display",
+      "driver": "lcd320",
+      "port": "lcd"
+    },
+    {
+      "protocol": "fcs-io/1",
+      "id": "microphone",
+      "driver": "box-mic",
+      "port": "adc"
+    },
+    {
+      "protocol": "fcs-io/1",
+      "id": "speaker",
+      "driver": "box-speaker",
+      "port": "dac"
+    },
+    {
+      "protocol": "fcs-io/1",
+      "id": "touch",
+      "driver": "box-touch",
+      "port": "touch"
+    }
+  ]
+}

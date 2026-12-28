@@ -1,0 +1,54 @@
+{
+  "protocol": "fcs-terminal-config/1",
+  "ssid": "REPLACE",
+  "modules": [
+    {
+      "protocol": "fcs-io/1",
+      "id": "display",
+      "driver": "lcd320",
+      "port": "lcd"
+    },
+    {
+      "protocol": "fcs-io/1",
+      "id": "touch",
+      "driver": "box-touch",
+      "port": "touch"
+    },
+    {
+      "protocol": "fcs-io/1",
+      "id": "microphone",
+      "driver": "box-mic",
+      "port": "adc"
+    },
+    {
+      "protocol": "fcs-io/1",
+      "id": "speaker",
+      "driver": "box-speaker",
+      "port": "dac"
+    }
+  ],
+  "children": [
+    {
+      "alias": "desk",
+      "ip": "192.168.1.21",
+      "deviceId": "c3-REPLACE",
+      "sensorId": "ambient-01",
+      "signalId": "illuminance",
+      "share": true,
+      "lan": false
+    }
+  ],
+  "parent": {
+    "id": "gw-11111111111111111111111111111111",
+    "host": "fcs-gateway.home.arpa",
+    "port": 18771,
+    "timeHost": "192.168.1.10",
+    "imports": [
+      {
+        "alias": "hall",
+        "signalId": "illuminance"
+      }
+    ],
+    "voice": false
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "protocol": "fcs-io/1",
+  "id": "display",
+  "driver": "lcd320",
+  "port": "lcd"
+}

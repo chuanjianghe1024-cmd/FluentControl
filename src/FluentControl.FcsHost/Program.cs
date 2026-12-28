@@ -90,6 +90,9 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             throw new InvalidDataException("Invalid request.");
         string Field(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
         var op = Field("operation"); var id = Field("deviceId");
+        if (op == "node.request" && root.TryGetProperty("transport", out var transport) &&
+            (transport.ValueKind != JsonValueKind.String || transport.GetString() != "lan" || FcsAdapters.IsExternal(id)))
+            throw new InvalidDataException("Requested transport is not available on this host.");
         var nodeSnapshot = op == "node.request" && Field("command") == "gateway.snapshot";
         var managerOnly = op is "manager.capabilities" or "nodes.save" or "nodes.remove" or "scripts.list" or
             "adapters.status" or "gateway.snapshot" or "gateway.label" or "gateway.controlOrder";

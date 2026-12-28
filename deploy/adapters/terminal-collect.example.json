@@ -1,0 +1,75 @@
+{
+  "mounts": [
+    {
+      "gatewayId": "gw-33333333333333333333333333333333",
+      "parentId": "gw-11111111111111111111111111111111",
+      "name": "S3 桌面助手",
+      "location": "书房",
+      "adapterId": "terminal",
+      "endpoint": {
+        "port": 18767,
+        "tokenFile": "/var/lib/fcs-gateway/adapter-tokens/terminal.token"
+      },
+      "source": {
+        "url": "http://127.0.0.1:18772/mount",
+        "tokenFile": "/var/lib/fcs-gateway/private/terminal-mount.token"
+      },
+      "inputs": [
+        {
+          "alias": "desk",
+          "deviceId": "ext-terminal-desk",
+          "sensorId": "ambient-01",
+          "signalId": "illuminance",
+          "valueType": "number",
+          "unit": "lx",
+          "staleMilliseconds": 5000
+        },
+        {
+          "alias": "muted",
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "muted",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "alias": "display",
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "display",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "alias": "touch",
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "touch",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "alias": "microphone",
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "microphone",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        },
+        {
+          "alias": "speaker",
+          "deviceId": "ext-terminal-panel",
+          "sensorId": "panel",
+          "signalId": "speaker",
+          "valueType": "boolean",
+          "unit": "1",
+          "staleMilliseconds": 5000
+        }
+      ]
+    }
+  ]
+}

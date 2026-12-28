@@ -7,9 +7,11 @@ internal static class FcsNode
         id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     public static readonly string[] Operations = { "node.info", "sensors.list", "operations.list",
         "data.read", "sampling.get", "sampling.set", "cache.read", "plugin.list", "storage.get", "plugin.begin", "plugin.chunk", "plugin.commit", "plugin.abort",
-        "plugin.configure", "plugin.remove", "plugin.rollback", "plugin.recover", "plugin.run", "rules.list", "rules.set", "bridge.status", "bridge.configure", "gateway.snapshot" };
+        "plugin.configure", "plugin.remove", "plugin.rollback", "plugin.recover", "plugin.run", "rules.list", "rules.set", "bridge.status", "bridge.configure", "gateway.snapshot",
+        "module.list", "module.scan", "module.install", "module.test", "module.remove" };
     public static bool IsWrite(string op) => op is "sampling.set" or "plugin.begin" or "plugin.chunk" or "plugin.commit" or "plugin.abort"
-        or "plugin.configure" or "plugin.remove" or "plugin.rollback" or "plugin.recover" or "plugin.run" or "rules.set" or "bridge.configure";
+        or "plugin.configure" or "plugin.remove" or "plugin.rollback" or "plugin.recover" or "plugin.run" or "rules.set" or "bridge.configure"
+        or "module.install" or "module.remove";
     public static readonly Dictionary<string, string> Routes = new()
     { ["node.info"] = "/v2/node", ["sensors.list"] = "/v2/sensors", ["operations.list"] = "/v2/operations",
       ["data.read"] = "/v2/data", ["sampling.get"] = "/v2/sampling", ["bridge.status"] = "/v2/bridge/status",
@@ -20,6 +22,7 @@ internal static class FcsNode
         if (args.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             args = JsonSerializer.SerializeToElement(new { });
         if (args.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid node arguments.");
+        if (op.StartsWith("module.", StringComparison.Ordinal)) return ModuleArguments(op, args);
         if (op.StartsWith("plugin.") || op.StartsWith("rules.") || op == "storage.get" || op == "bridge.configure")
             return PluginArguments(op, args);
         string[] allowed = op switch {
@@ -45,6 +48,35 @@ internal static class FcsNode
         }
         if (op == "sampling.set" && seen.Count != 3) throw new InvalidDataException("Missing sampling configuration.");
         return args;
+    }
+
+    // The package selects a trusted firmware driver. A file, script, pin number
+    // or raw I2C transaction is never a valid installation argument.
+    private static JsonElement ModuleArguments(string op, JsonElement args)
+    {
+        static string? Text(JsonElement obj, string key) =>
+            obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        static bool ModuleId(string? s) => s is { Length: >= 1 and <= 32 } && s[0] is >= 'a' and <= 'z'
+            && s.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
+        var count = args.EnumerateObject().Count();
+        if (op is ("module.list" or "module.scan") && count == 0) return args;
+        if (op is ("module.test" or "module.remove") && count == 1 && ModuleId(Text(args, "sensorId"))) return args;
+        if (op != "module.install" || count != 1 || !args.TryGetProperty("module", out var m) ||
+            m.ValueKind != JsonValueKind.Object || System.Text.Encoding.UTF8.GetByteCount(m.GetRawText()) > 512 ||
+            m.EnumerateObject().Count() != 5 || Text(m, "protocol") != "fcs-module/1" || !ModuleId(Text(m, "id")))
+            throw new InvalidDataException("Invalid module arguments.");
+        var driver = Text(m, "driver");
+        var port = Text(m, "port");
+        if (Text(m, "id") == "ambient-01" && driver != "bh1750")
+            throw new InvalidDataException("Reserved ambient light identity.");
+        // All five distinct properties are required. The exact count rules out
+        // duplicate names and unrecognized extension fields.
+        if (driver is ("bh1750" or "sht40") && port == "i2c0" && m.TryGetProperty("address", out var address)
+            && address.ValueKind == JsonValueKind.Number && address.TryGetInt32(out var n)
+            && (driver == "bh1750" ? n is 35 or 92 : n == 68)) return args;
+        if (driver is ("contact" or "pir") && port is ("d1" or "d2") && m.TryGetProperty("activeLow", out var low)
+            && low.ValueKind is JsonValueKind.True or JsonValueKind.False) return args;
+        throw new InvalidDataException("Unknown hardware module or port.");
     }
     private static JsonElement PluginArguments(string op, JsonElement args)
     {
@@ -89,6 +121,8 @@ internal static class FcsNode
     }
     public static void Require(JsonElement catalog, string operation, string transport)
     {
+        if (operation.StartsWith("module.", StringComparison.Ordinal) && transport != "usb")
+            throw new InvalidDataException("Module management requires USB.");
         if (!catalog.GetProperty("ok").GetBoolean() || !catalog.GetProperty("operations").EnumerateArray().Any(item =>
             item.GetProperty("id").GetString() == operation && item.GetProperty("state").GetString() == "available" &&
             item.GetProperty("access").GetString() == (IsWrite(operation) ? "write" : "read") &&
