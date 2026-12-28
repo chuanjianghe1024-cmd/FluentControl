@@ -1,7 +1,7 @@
 ![FluentControl — Windows DDC/CI monitor brightness, system audio, mouse and desktop controls](docs/assets/social-preview.png)
 
-> **FCS 硬件路线（2026-10-29）：** 新增设备统一采用 ESP32-C3。CH552 停止新增功能，已有固件与旧读取路径保留；不承诺新版节点订阅、插件或恢复支持。
-> **FCS hardware direction:** New devices target ESP32-C3. CH552 feature development is frozen; existing firmware and legacy reading paths remain, without new node-subscription, plugin or recovery support.
+> **FCS 硬件路线（2026-12-28）**　传感器节点使用 ESP32-C3，桌面助手预览使用 ESP32-S3-BOX-3。CH552 停止新增功能，已有固件与旧读取路径保留；不承诺新版节点订阅、插件或恢复支持。
+> **FCS hardware**　Sensor nodes target ESP32-C3. The desktop assistant preview targets ESP32-S3-BOX-3. CH552 retains its existing firmware and legacy readers only.
 
 # FluentControl · 聚合控制
 
