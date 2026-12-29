@@ -13,6 +13,35 @@ ID="c3-bh1750-010203040506"
 
 
 class Provisioning(unittest.TestCase):
+    def test_public_label_and_legacy_match_only_the_selected_board(self):
+        self.assertEqual(client.setup_name(ID), "FC-WU-DRW-NA")
+        self.assertEqual(client.setup_name("c3-bh1750-000000000136"), "FC-GE-LJ3-GO")
+        self.assertEqual(client.setup_name("c3-bh1750-000000000a37"), "FC-YU-GBY-BA")
+        self.assertEqual(client.setup_name("c3-bh1750-ffffffffffff"), "FC-FO-27J-DO")
+        self.assertTrue(client.valid_setup_name(ID, "FCS-040506"))
+        for name in ("FC-GE-LJ3-GO", "fc-wu-drw-na", "FCS-040507", "", None):
+            self.assertFalse(client.valid_setup_name(ID, name))
+        with self.assertRaises(client.SetupError):
+            client.setup_name(ID.upper())
+
+    def test_reset_secrets_never_print_and_modern_reply_requires_eight_digits(self):
+        reply = dict(cleared=True, apSsid="FC-WU-DRW-NA", setupPassword="b"*32, claimCode="00123456")
+        args = ["tool","--port","COM7","--device",ID,"clear","--confirm-erase",ID]
+        with patch.object(client,"manage",return_value=reply), patch.object(client,"open_port"), \
+             patch.object(sys,"argv",args), patch.object(sys,"stdout",io.StringIO()) as out:
+            client.main()
+            for bad in ("1234567", "０１２３４５６７", "1234567x", 12345678, None):
+                reply["claimCode"]=bad
+                with self.assertRaises(client.SetupError):
+                    client.main()
+            del reply["claimCode"]
+            with self.assertRaises(client.SetupError):
+                client.main()
+            reply["apSsid"]="FCS-040506"
+            client.main()
+            self.assertNotIn("00123456",out.getvalue())
+            self.assertNotIn(reply["setupPassword"],out.getvalue())
+
     def setUp(self):
         self.grant=dict(version=1,deviceId=ID,ownershipId="1"*32,readerId="2"*32,
                         readKey="3"*64,ownerKey="4"*64,upload=False)
@@ -50,6 +79,9 @@ class Provisioning(unittest.TestCase):
                 self.assertIn(reply["setupPassword"],out.getvalue())
                 self.assertNotIn(reply["bindingKey"],out.getvalue())
                 self.assertNotIn(self.grant["ownerKey"],out.getvalue())
+                reply["apSsid"]="FC-WU-DRW-NA"
+                client.open_setup(None,ID,self.grant)
+                self.assertIn("FC-WU-DRW-NA",out.getvalue())
                 reply["apSsid"]="wrong"
                 with self.assertRaises(client.SetupError):
                     client.open_setup(None,ID,self.grant)

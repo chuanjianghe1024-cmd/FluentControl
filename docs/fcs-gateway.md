@@ -6,14 +6,14 @@
 
 ## 首次接入
 
-1. 带独立标签的新板通电后，用系统相机扫机身 Wi-Fi 码或手动连接 `FCS-xxxxxx`，打开 `http://192.168.4.1`。核对板号，确认认领，保存私有机主 JSON 后配网。无需账户或 USB。
+1. 带独立标签的新板通电后，用系统相机扫机身 Wi-Fi 码或手动连接标签上的配对热点（示例 `FC-WU-DRW-NA`，兼容旧 `FCS-xxxxxx`），打开 `http://192.168.4.1`。核对板号，确认认领，保存私有机主 JSON 后配网。无需账户或 USB。
 2. 电脑和板子接入同一局域网。在 FC 打开本机 FCS 设备管理 → C3 快速配对，选择文件并点“验证并导入本机”。若改用 USB，核对空板和端口后点“USB 确认认领到本机”。
 3. 用同一个 Windows 用户启动 `FluentControl.FcsGateway.exe --manage`，或在 FC 打开“FCS 设备管理”。选择本机 Gateway 和对应设备，读取传感器清单，按需配置 Wi-Fi 或安装模块。回到 FC 自动调节页勾选可读的光照信号 `illuminance`（`lx`）。取消勾选只停止该订阅。
 4. 使用另一台 Gateway 时，由所有者经 USB 单独签发读者文件。只把该文件交给获准的主机。不要复制所有者文件或整个数据目录。默认读者只看实时值，不能管理设备、持久化或上传。明确允许上传的读者仍没有 USB 控制权。
 
 ## First connection
 
-1. Power on a new labelled board. Scan its Wi-Fi code or use its unique password to join `FCS-xxxxxx`. Visit `http://192.168.4.1`, verify the ID, claim it, save the private owner JSON and set up Wi-Fi.
+1. Power on a new labelled board. Scan its Wi-Fi code or use its unique password to join the labelled network (e.g. `FC-WU-DRW-NA`, previously `FCS-xxxxxx`). Visit `http://192.168.4.1`, verify the ID, claim it, save the private owner JSON and set up Wi-Fi.
 2. Connect the PC and board to the same LAN. Open FC’s local FCS manager, choose the owner file and select “验证并导入本机” under C3 quick pairing. Alternatively, verify the empty board and COM port and use the USB claim button.
 3. Start `FluentControl.FcsGateway.exe --manage` under the same Windows account or open FCS device management in FC. Select the local Gateway and the device. Inspect sensors, configure Wi-Fi or install modules there. In FC, select a readable `illuminance` signal in `lx` under automatic adjustment. Clearing the checkbox only ends the subscription.
 4. Issue a separate reader grant over USB for each additional Gateway. Transfer only that grant, keeping the owner file and data directory private. A default reader gets live values only. An upload-enabled reader can store and forward readings but still cannot control the board over USB.
@@ -40,11 +40,11 @@ Windows reads credentials from `%LOCALAPPDATA%\FluentControl\FcsGateway\access\<
 ## 重连与转手 / Reconnection and resale
 
 - 固件检测到断网、重连或 IP 变化时清理板上采样与运行缓存，保留现有归属。切换 Wi-Fi、从 Gateway 移除设备或在 FC 取消订阅都不会转移所有权。
-- 收到未清空的二手板时，**先不要配置新 Wi-Fi**。按[交接指南](fcs-ownership.md)在 USB 上核对实物和完整 ID，确认清空。无需旧账户，操作会删除板上用户数据。等待重启并再次确认 `unclaimed`，再认领和配网。硬件编号不变，新归属和读者凭据重新生成。
+- 收到未清空的二手板时，**先不要配置新 Wi-Fi**。按[交接指南](fcs-ownership.md)在 USB 上核对实物和完整 ID，确认清空。无需旧账户，操作会删除板上用户数据。等待重启并再次确认 `unclaimed`，再认领和配网。新版保留每板固定热点名称和密码，清除家庭 Wi-Fi 和机主密钥。请保留 USB 弹窗中的 8 位一次性认领码，丢失后可改用 USB 认领。旧机主知道热点密码时请在可信环境操作或使用 USB 配网。
 - 旧主机或云端已保存的数据需要原用户另行管理。新用户不要继承旧主机目录、历史库或云链接。更换凭据后，在 FC 取消旧订阅并重新勾选，脚本和导出配置也要重新绑定。
 
 - When firmware detects a disconnect, reconnect or IP change, it clears on-board readings and runtime caches while retaining ownership. Wi-Fi changes, removing a Gateway entry or unsubscribing in FC do not transfer ownership.
-- **Keep a used board off your Wi-Fi until cleared.** Follow the [transfer guide](fcs-ownership.md) to verify the physical board and full ID over USB, then confirm erasure. This deletes user data on the board without requiring the previous account. Wait for reboot, verify `unclaimed`, claim and provision Wi-Fi. The hardware ID stays fixed. The new owner and readers get fresh credentials.
+- **Keep a used board off your Wi-Fi until cleared.** Follow the [transfer guide](fcs-ownership.md) to verify the physical board and full ID over USB, then confirm erasure. This deletes user data on the board without requiring the previous account. Wait for reboot, verify `unclaimed`, claim and provision Wi-Fi. The board keeps its own setup network and password. The home Wi-Fi credentials and previous owner keys are erased. Keep the eight-digit single-use claim code shown over USB, or claim by USB if it is lost. If a previous owner knows the hotspot password, use a trusted location or USB for setup.
 - Existing host and cloud copies remain separate. Keep old data directories, history databases and cloud links with their original owner. After replacing a grant, deselect and reselect the signal in FC and rebind scripts and exports.
 
 ## 运行与管理 / Running Gateway

@@ -16,6 +16,22 @@ C3 = r"c3-bh1750-[0-9a-f]{12}"
 HEX32 = r"[0-9a-f]{32}"
 HEX64 = r"[0-9a-f]{64}"
 
+def setup_name(device):
+    """Derive the board's public label, never a password or authorization."""
+    check(matches(device, C3), "Invalid C3 board ID")
+    digest = hashlib.sha256(device.encode("ascii")).digest()
+    first, last = digest[0] & 63, digest[4] & 63
+    if last == first:
+        last = (last + 1) & 63
+    def pair(n):
+        return "BCDFGHJKMNPRSTWY"[n >> 2] + "AEOU"[n & 3]
+    middle = "".join("23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[b & 31] for b in digest[1:4])
+    return "FC-" + pair(first) + "-" + middle + "-" + pair(last)
+
+
+def valid_setup_name(device, name):
+    return matches(device, C3) and name in (setup_name(device), "FCS-" + device[-6:])
+
 
 def directory():
     env = os.getenv("FCS_DATA")
@@ -103,7 +119,8 @@ def wire(port, device, cmd, payload="", grant=None):
         if not isinstance(row,dict) or row.get("requestId")!=request:
             continue
         identity=row.get("deviceId",row.get("sourceId"))
-        check(matches(identity,C3) and (device is None or identity==device), "Wrong C3 or protocol")
+        check(matches(identity,C3) and (device is None or identity==device) and
+              row.get("sourceId",identity)==identity, "Wrong C3 or protocol")
         return row
     raise SetupError("No response from ownership-enabled firmware")
 
@@ -147,7 +164,7 @@ def open_setup(port, device, grant):
     check(sys.stdout.isatty(), "Open the temporary AP from a private interactive terminal")
     reply=wire(port,device,"FC",'{"operation":"ap.start","arguments":{}}',grant)
     check(reply.get("ok") is True and reply.get("apActive") is True and
-          reply.get("apSsid")=="FCS-"+device[-6:] and matches(reply.get("setupPassword"),r"[0-9a-f]{16}"),
+          valid_setup_name(device,reply.get("apSsid")) and matches(reply.get("setupPassword"),r"[0-9a-f]{16}"),
           "Could not open the protected setup network")
     print("Temporary network",reply["apSsid"],"password",reply["setupPassword"])
     print("Visit http://192.168.4.1 on that network. Keep this terminal private.")
@@ -183,8 +200,15 @@ def main():
         path=opt.access_dir/(target+".json")
         if action=="clear":
             check(opt.confirm_erase==target,"Confirm the same device ID to erase all user settings")
-            check(manage(port,target,action,confirm="ERASE "+target).get("cleared") is True,"Wipe not confirmed")
-            print("Board cleared. Wait for reboot. Old Gateway files and cloud records remain separate.")
+            cleared=manage(port,target,action,confirm="ERASE "+target)
+            check(cleared.get("cleared") is True,"Wipe not confirmed")
+            if any(name in cleared for name in ("apSsid","setupPassword","claimCode")):
+                check(valid_setup_name(target,cleared.get("apSsid")) and matches(cleared.get("setupPassword"),HEX32)
+                      and ((cleared["apSsid"]=="FCS-"+target[-6:] and "claimCode" not in cleared)
+                           or matches(cleared.get("claimCode"),r"[0-9]{8}")),
+                      "Unexpected setup reply. Recheck the board by USB.")
+            print("Board cleared. Wait for reboot and claim by USB. Hotspot credentials and codes are not printed. "
+                  "Old Gateway files and cloud records remain separate.")
             return
         g=None if action=="claim" else read_file(path,target)
         if action=="setup":

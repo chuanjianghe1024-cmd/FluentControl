@@ -492,7 +492,8 @@ const localPairing=()=>host?.capabilities.usbPairing && host.platform==='windows
 let secretTimer;
 function hideSecret(){
     clearTimeout(secretTimer);
-    text('reset-ssid','');text('reset-password','');
+    for(const id of ['reset-ssid','reset-password','reset-code','reset-guidance','reset-key-label'])text(id,'');
+    $('reset-code-row').hidden=true;
     if($('reset-secret').open)$('reset-secret').close();
 }
 $('secret-close').onclick=hideSecret;
@@ -500,11 +501,19 @@ $('reset-secret').addEventListener('close',hideSecret);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hideSecret()});
 window.addEventListener('pagehide',hideSecret);
 
+async function setupName(id) {
+    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id)));
+    const pair=n=>'BCDFGHJKMNPRSTWY'[n>>2]+'AEOU'[n&3];
+    const first=bytes[0]&63,last=bytes[4]&63;
+    const middle=[1,2,3].map(k=>'23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[bytes[k]&31]).join('');
+    return 'FC-'+pair(first)+'-'+middle+'-'+pair(first===last?(last+1)&63:last);
+}
+
 async function clearBoard(entry) {
     const {deviceId,port,result}=entry;
     if(!localPairing() || working || !reachable || pairing.get(deviceId)!==entry || !result.resetPin)return;
     if(prompt('仅限有权交接此设备的用户。核对 '+port+' 的实物，手动输入完整板号 '+deviceId)!==deviceId)return;
-    if(!confirm('永久清空 '+deviceId+' 的 Wi-Fi、授权、模块、插件与板上数据？此操作不可撤销，不能迁移原机主资料。'))return;
+    if(!confirm('永久清空 '+deviceId+' 的家庭 Wi-Fi、授权、模块、插件与板上数据？新版保留本板配对热点和密码。此操作不可撤销。'))return;
     working=true;controls();
     try {
         const {pairing:answer}=await rpc('usb.clear',{deviceId,port,arguments:{confirm:'ERASE '+deviceId,resetPin:result.resetPin}});
@@ -513,12 +522,22 @@ async function clearBoard(entry) {
         entry.note='';
         inventories.delete(deviceId);health.delete(deviceId);
         text('status',pairingNotes.cleared);
-        if(!document.hidden && answer.apSsid==='FCS-'+deviceId.slice(-6) && /^[a-f0-9]{32}$/.test(answer.setupPassword)){
+        const legacy=answer.apSsid==='FCS-'+deviceId.slice(-6);
+        const hasCode=typeof answer.claimCode==='string' && /^[0-9]{8}$/.test(answer.claimCode);
+        if(answer.apSsid && (!legacy && answer.apSsid!==await setupName(deviceId) ||
+            !hasCode && !(legacy && answer.claimCode==null) || typeof answer.setupPassword!=='string' ||
+            !/^[a-f0-9]{32}$/.test(answer.setupPassword)))throw Error();
+        if(!document.hidden && localPairing() && answer.apSsid){
+            text('reset-guidance',hasCode?'热点密码在本板清空后可复用。认领码仅供本次认领，丢失后可改用 USB。若旧机主知道热点密码，请在可信环境配网或使用 USB。':'旧固件请使用本次显示的热点密码。');
+            text('reset-key-label',hasCode?'固定热点密码':'热点密码');
             text('reset-ssid',answer.apSsid);text('reset-password',answer.setupPassword);
+            $('reset-code-row').hidden=!hasCode;
+            if(hasCode)text('reset-code',answer.claimCode);
             $('reset-secret').showModal();
             secretTimer=setTimeout(hideSecret,60000);
         }
     } catch {
+        hideSecret();
         entry.result={state:'unverified'};
         text('status','清空结果未确认，未重试，请重新扫描核对。');
     } finally {

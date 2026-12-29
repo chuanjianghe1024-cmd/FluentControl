@@ -69,13 +69,13 @@ For RP2040 on v0.3.135, use the [legacy setup guide](https://github.com/chuanjia
 
 ### C3 首次使用与二手交接 / C3 setup and resale
 
-1. 带独立热点密码的新板只需通电。用系统相机扫 Wi-Fi 码或按标签连接 `FCS-xxxxxx`，到 `http://192.168.4.1` 核对板号、认领、保存机主 JSON 并配网。
+1. 带独立热点密码的新板只需通电。用系统相机扫 Wi-Fi 码或按标签连接配对热点（例如 `FC-WU-DRW-NA`，兼容旧 `FCS-xxxxxx`），到 `http://192.168.4.1` 核对板号、认领、保存机主 JSON 并配网。
 2. 电脑和板子接入同一局域网。在 FC 打开本机 FCS 设备管理 → C3 快速配对，导入授权文件，通过验证后在自动调节页勾选光照。匿名使用仅限本地，不开启上传。
-3. [接入与二手交接指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md)说明备用 USB 认领、手机扫码及读者授权。二手设备仅在有权处置时直连可信电脑，核对完整板号，明确清空再认领。清空会删除板上数据。
+3. [接入与二手交接指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md)说明备用 USB 认领、手机扫码及读者授权。二手设备仅在有权处置时直连可信电脑，核对完整板号，明确清空再认领。清空会删除家庭 Wi-Fi 和原机主授权，保留本板固定热点密码。请在 USB 弹窗中记下本次 8 位认领码，遗失可改用 USB 认领。
 
 1. Power up a new labelled board, join its private Wi-Fi using its QR code or password, then visit `http://192.168.4.1`. Check the board ID, claim it, save the private owner JSON and set up Wi-Fi.
 2. With the PC and board on the same LAN, import the grant under C3 quick pairing in the local Windows FCS manager. Select the light signal in FC after verification. No login or cloud upload is required.
-3. See [ownership and transfer](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md) for the optional USB route, mobile pairing and reader grants. Resale requires authorized physical USB access, full board ID confirmation and an explicit wipe of on-board user data.
+3. See [ownership and transfer](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md) for the optional USB route, mobile pairing and reader grants. Resale requires authorized physical USB access, full board ID confirmation and an explicit wipe of on-board user data. The board keeps its own setup network password. Record the temporary eight-digit claim code or claim over USB.
 
 ### 离线历史 / Offline history
 

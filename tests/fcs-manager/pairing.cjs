@@ -43,7 +43,7 @@ module.exports=async function pairing(browser) {
             assert.equal(q.deviceId,deviceId);assert.equal(q.port,port);
             if(q.operation==='usb.clear') {
                 assert.deepEqual(q.arguments,{confirm:'ERASE '+deviceId,resetPin});
-                return route.fulfill({json:{pairing:{state:'cleared',setupPassword,apSsid:'FCS-040506'}}});
+                return route.fulfill({json:{pairing:{state:'cleared',setupPassword,apSsid:'FC-WU-DRW-NA',claimCode:'00123456'}}});
             } else if(q.operation==='usb.claim') {
                 assert.deepEqual(q.arguments,{confirm:'CLAIM '+deviceId});
                 if(reject)return route.abort();
@@ -111,10 +111,13 @@ module.exports=async function pairing(browser) {
         });
         await quick.getByText('清空板上用户数据').click();
         await page.locator('#reset-secret[open]').waitFor();
+        assert.equal(await page.locator('#reset-ssid').textContent(),'FC-WU-DRW-NA');
+        assert.equal(await page.locator('#reset-code').textContent(),'00123456');
         assert.equal(await page.locator('#reset-password').textContent(),setupPassword);
         assert.equal(count('usb.clear'),1);
         await page.locator('#secret-close').click();
         assert.ok(!(await page.content()).includes(setupPassword));
+        assert.ok(!(await page.content()).includes('00123456'));
         assert.equal(count('access.import'),0);
         await page.locator('#owner-file').setInputFiles({name:'owner.json',mimeType:'application/json',
             buffer:Buffer.from(JSON.stringify({deviceId:devices[1].deviceId,ownerKey:'private-fixture'}))});

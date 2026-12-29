@@ -30,7 +30,7 @@ internal static class PairingChecks
                     args.GetProperty("challenge").GetString() != challenge) throw new Exception("Missing erase confirmation");
                 wipes++;
                 epoch = "";
-                return Result(new { cleared = true, apSsid = "FCS-040506", setupPassword = new string('1',32) });
+                return Result(new { cleared = true, apSsid = "FC-WU-DRW-NA", setupPassword = new string('1',32), claimCode = "00012345" });
             }
             if (op == "ownership.claim")
             {
@@ -73,6 +73,11 @@ internal static class PairingChecks
         try
         {
             var claim = new { confirm = "CLAIM " + id };
+            check(FcsPairing.SetupName(id) == "FC-WU-DRW-NA" &&
+                FcsPairing.SetupName("c3-bh1750-000000000136") == "FC-GE-LJ3-GO" &&
+                FcsPairing.SetupName("c3-bh1750-000000000a37") == "FC-YU-GBY-BA" &&
+                FcsPairing.ValidSetupName(id, "FCS-040506") && !FcsPairing.ValidSetupName(id, "FCS-040507") &&
+                !FcsPairing.ValidSetupName(id, "FC-GE-LJ3-GO"), "board-specific Wi-Fi label and legacy compatibility");
             var pin = new { ownershipId = owner, readerId = reader };
             check(Run("usb.probe").State == "empty" && claims == 0 && !File.Exists(file), "inspection has no side effects");
             Reject(() => Run("usb.claim", new { confirm = "CLAIM other" }), "exact board confirmation");
@@ -93,8 +98,9 @@ internal static class PairingChecks
             check(Run("usb.clear", clear).State == "changed" && wipes == 0, "reset cannot follow changed owner");
             epoch = owner;
             var reset = Run("usb.clear", clear);
-            check(reset.State == "cleared" && wipes == 1 && reset.SetupPassword != null &&
-                !reset.ToString().Contains(reset.SetupPassword), "physical handover includes fresh private setup secret");
+            check(reset.State == "cleared" && reset.ApSsid == "FC-WU-DRW-NA" && wipes == 1 && reset.SetupPassword != null &&
+                reset.ClaimCode == "00012345" && !reset.ToString().Contains(reset.SetupPassword) &&
+                !reset.ToString().Contains(reset.ClaimCode), "fixed hotspot and separate single-use claim code");
             var result = Run("usb.claim", claim);
             check(result.State == "owner" && result.DiscoveryEnabled == false && claims == 1 && writes == 0 &&
                 FcsAccess.Load(directory, id, true)!.Scope == new FcsScope(owner, reader, false, true) &&

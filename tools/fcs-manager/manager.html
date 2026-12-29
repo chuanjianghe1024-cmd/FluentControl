@@ -149,7 +149,7 @@ fieldset:disabled{opacity:.8}
 <p id="status" role="status"></p>
 <section id="quick-pairing" aria-labelledby="quick-title" hidden>
 <h2 id="quick-title">C3 快速配对</h2>
-<p>新板只需通电。用系统相机扫机身 Wi-Fi 码，或按标签密码连接 FCS-xxxxxx。打开 http://192.168.4.1 核对板号，认领、保存授权文件并配网。</p>
+<p>新板只需通电。用系统相机扫机身 Wi-Fi 码，或按标签连接配对热点（例如 FC-WU-DRW-NA，旧版为 FCS-xxxxxx）。打开 http://192.168.4.1 核对板号，认领、保存授权文件并配网。</p>
 <p class="muted">电脑与设备连到同一局域网后，在下方导入机主 JSON。只保存在本机 Gateway 的私有 access 目录。匿名使用仅限本机和获授权的局域网，不上传云端。请勿分享授权文件或保存在云盘。</p>
 <div class="bar"><input type="file" id="owner-file" aria-label="机主授权文件" accept=".json,application/json">
 <button class="primary" id="owner-import">验证并导入本机</button></div>
@@ -158,10 +158,13 @@ fieldset:disabled{opacity:.8}
 <div id="quick-devices" aria-live="polite"></div>
 </section>
 <dialog id="reset-secret" aria-labelledby="reset-title">
-<h2 id="reset-title">已清空 · 新热点密码</h2>
-<p>旧标签密码已失效。请在安全处记下新密码，等设备重启后连接热点，10 分钟内到 http://192.168.4.1 重新认领。</p>
+<h2 id="reset-title">已清空 · 重新认领</h2>
+<p>家庭 Wi-Fi 和原机主授权已删除。等设备重启后连接配对热点，10 分钟内到 http://192.168.4.1 重新认领。</p>
+<p id="reset-guidance"></p>
 <p>此处仅显示一次，60 秒后或切换页面即清除。</p>
-<p id="reset-ssid"></p><strong id="reset-password"></strong>
+<p>配对热点　<strong id="reset-ssid"></strong></p>
+<p><span id="reset-key-label"></span>　<strong id="reset-password"></strong></p>
+<p id="reset-code-row" hidden>一次性认领码　<strong id="reset-code"></strong></p>
 <p><button id="secret-close">已记下，关闭</button></p>
 </dialog>
 <main id="devices" hidden>

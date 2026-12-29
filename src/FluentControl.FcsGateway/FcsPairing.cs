@@ -7,7 +7,8 @@ using System.Text.Json;
 // Only a verified primary reader can prepare an invitation. This record, never
 // the grant or a raw USB frame, is returned through the manager pipe.
 internal sealed record FcsPairingResult(string State, string? OwnershipId = null, string? ReaderId = null,
-    bool? DiscoveryEnabled = null, string? ResetPin = null, string? ApSsid = null, string? SetupPassword = null)
+    bool? DiscoveryEnabled = null, string? ResetPin = null, string? ApSsid = null, string? SetupPassword = null,
+    string? ClaimCode = null)
 {
     public override string ToString() => State;
 }
@@ -18,6 +19,21 @@ internal static class FcsPairing
 
     private static InvalidDataException Invalid() => new("Unable to verify local C3 ownership.");
     private static void Require(bool condition) { if (!condition) throw Invalid(); }
+
+    // A display name only. Neither the SSID nor this hash authorizes a request.
+    internal static string SetupName(string id)
+    {
+        Require(FcsAccess.Protected(id));
+        static string Pair(int n) => string.Concat("BCDFGHJKMNPRSTWY"[n >> 2], "AEOU"[n & 3]);
+        const string alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+        var d = SHA256.HashData(Encoding.ASCII.GetBytes(id));
+        int i = d[0] & 63, j = d[4] & 63;
+        if (i == j) j = (j + 1) & 63;
+        return $"FC-{Pair(i)}-{alphabet[d[1] & 31]}{alphabet[d[2] & 31]}{alphabet[d[3] & 31]}-{Pair(j)}";
+    }
+
+    internal static bool ValidSetupName(string id, string? name) =>
+        FcsAccess.Protected(id) && (name == SetupName(id) || name == "FCS-" + id[^6..]);
 
     private static void Unique(JsonElement value)
     {
@@ -178,10 +194,23 @@ internal static class FcsPairing
             var frame = Call(exchange, id, "ownership.clear", new { deviceId = id, challenge, confirm = "ERASE " + id }, null);
             var cleared = frame.GetProperty("extensions").GetProperty("fcs.access");
             Require(cleared.GetProperty("cleared").GetBoolean());
-            if (!cleared.TryGetProperty("setupPassword", out var secret)) return new("cleared");
-            var ssid = "FCS-" + id[^6..];
-            Require(cleared.GetProperty("apSsid").GetString() == ssid && FcsAccess.Hex(secret.GetString(), 32));
-            return new("cleared", ApSsid: ssid, SetupPassword: secret.GetString());
+            if (!cleared.TryGetProperty("apSsid", out var ssidField))
+            {
+                Require(!cleared.TryGetProperty("setupPassword", out _) && !cleared.TryGetProperty("claimCode", out _));
+                return new("cleared");
+            }
+            var ssid = ssidField.GetString();
+            Require(ValidSetupName(id, ssid));
+            var secret = cleared.GetProperty("setupPassword").GetString();
+            Require(FcsAccess.Hex(secret, 32));
+            string? code = null;
+            if (cleared.TryGetProperty("claimCode", out var codeField))
+            {
+                code = codeField.GetString();
+                Require(code is { Length: 8 } && code.All(char.IsAsciiDigit));
+            }
+            else Require(ssid == "FCS-" + id[^6..]);
+            return new("cleared", ApSsid: ssid, SetupPassword: secret, ClaimCode: code);
         }
         if (legacy) return new("legacy", ResetPin: resetPin);
         if (owner == "")
