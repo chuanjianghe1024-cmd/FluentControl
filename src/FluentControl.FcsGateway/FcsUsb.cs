@@ -183,6 +183,9 @@ internal sealed class FcsUsb : IDisposable
                         var result = Exchange(port, "FC", cancel, payload, access);
                         if (Identity(result) != deviceId || !result.GetProperty("ok").GetBoolean())
                             throw new InvalidDataException("Device rejected USB command.");
+                        if (access != null && result.TryGetProperty("apSsid", out var label) &&
+                            !FcsPairing.ValidSetupName(deviceId, label.GetString(), FcsPairing.NameIndex(result)))
+                            throw new InvalidDataException("Unexpected setup network identity.");
                         return new UsbManagedReply(result, candidate);
                     }
                     catch (Exception ex) when (!attempted && ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidDataException or JsonException or InvalidOperationException or KeyNotFoundException) { }

@@ -100,7 +100,7 @@ internal static class FcsManager
                     var operation = doc.RootElement.GetProperty("operation").GetString();
                     if (operation is not ("manager.capabilities" or "gateway.snapshot" or "gateway.label" or "gateway.controlOrder" or
                         "list" or "discover" or "usb.discover" or "usb.manage" or "usb.probe" or "usb.claim" or "usb.mobile" or "usb.discovery" or "node.request" or
-                        "access.import" or "access.mobile" or "usb.clear" or
+                        "access.import" or "access.mobile" or "usb.clear" or "usb.gateway" or
                         "scripts.list" or "recovery.inspect" or "recovery.ports" or "recovery.start" or "recovery.status")) throw new InvalidDataException("Unsupported manager operation.");
                     output = await QueryAsync(json, cancel);
                 }

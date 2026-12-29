@@ -212,6 +212,7 @@ internal static class FcsGatewayCommands
                 case "usb.claim":
                 case "usb.mobile":
                 case "usb.discovery":
+                case "usb.gateway":
                 {
                     if (root.EnumerateObject().Any(p => p.Name is not ("operation" or "deviceId" or "port" or "arguments")))
                         throw new InvalidDataException("Invalid pairing request.");

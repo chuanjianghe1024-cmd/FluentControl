@@ -2,8 +2,8 @@
 
 ## Unreleased — C3 快速配对 / C3 quick pairing
 
-- 交接清空后，新板保留每板固定配对热点和密码，删除原家庭 Wi-Fi 和机主授权。通过 USB 查看本次 8 位认领码，或直接使用 USB 认领。
-- The latest firmware retains the per-board setup network and password across handovers. Home Wi-Fi settings and owner grants are cleared. Use the eight-digit one-time code shown locally or claim over USB.
+- 交接清空后，新板保留每板固定配对热点和密码，删除原家庭 Wi-Fi 和机主授权。另有每次归属专用的网关热点，默认关闭，仅机主可从本机 USB 管理页查看密码、启用或关闭。
+- The latest firmware retains the per-board setup network and password across handovers. Home Wi-Fi settings and owner grants are cleared. The separate per-ownership gateway hotspot is off by default. The owner can view credentials, enable it or disable it from the local USB manager.
 - 配套空板可按标签无线认领。Windows 本机 Gateway 校验并导入授权，保留 USB 认领和二手交接，机主可选开机蓝牙提示及手机只读光照配对。无需登录，不自动启用云同步。见[认领与交接](docs/fcs-ownership.md)。
 - Claim a provisioned new board over its private setup network. The local Windows manager verifies the exported grant, supports optional USB claiming and physical transfer, and lets the owner prepare a read-only mobile light feed or opt into a brief Bluetooth startup hint. No account required. Physical validation is pending.
 

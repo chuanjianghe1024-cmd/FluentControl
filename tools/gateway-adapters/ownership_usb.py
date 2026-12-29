@@ -16,10 +16,12 @@ C3 = r"c3-bh1750-[0-9a-f]{12}"
 HEX32 = r"[0-9a-f]{32}"
 HEX64 = r"[0-9a-f]{64}"
 
-def setup_name(device):
+def setup_name(device, name_index=0):
     """Derive the board's public label, never a password or authorization."""
     check(matches(device, C3), "Invalid C3 board ID")
-    digest = hashlib.sha256(device.encode("ascii")).digest()
+    check(type(name_index) is int and 0 <= name_index <= 65535, "Invalid label index")
+    seed = device if not name_index else device + "\n" + str(name_index)
+    digest = hashlib.sha256(seed.encode("ascii")).digest()
     first, last = digest[0] & 63, digest[4] & 63
     if last == first:
         last = (last + 1) & 63
@@ -29,8 +31,9 @@ def setup_name(device):
     return "FC-" + pair(first) + "-" + middle + "-" + pair(last)
 
 
-def valid_setup_name(device, name):
-    return matches(device, C3) and name in (setup_name(device), "FCS-" + device[-6:])
+def valid_setup_name(device, name, name_index=0):
+    return (matches(device, C3) and type(name_index) is int and 0 <= name_index <= 65535 and
+            (name == setup_name(device, name_index) or name_index == 0 and name == "FCS-" + device[-6:]))
 
 
 def directory():
@@ -164,7 +167,8 @@ def open_setup(port, device, grant):
     check(sys.stdout.isatty(), "Open the temporary AP from a private interactive terminal")
     reply=wire(port,device,"FC",'{"operation":"ap.start","arguments":{}}',grant)
     check(reply.get("ok") is True and reply.get("apActive") is True and
-          valid_setup_name(device,reply.get("apSsid")) and matches(reply.get("setupPassword"),r"[0-9a-f]{16}"),
+          valid_setup_name(device,reply.get("apSsid"),reply.get("nameIndex",0)) and
+          matches(reply.get("setupPassword"),r"[0-9a-f]{16}"),
           "Could not open the protected setup network")
     print("Temporary network",reply["apSsid"],"password",reply["setupPassword"])
     print("Visit http://192.168.4.1 on that network. Keep this terminal private.")
@@ -202,12 +206,11 @@ def main():
             check(opt.confirm_erase==target,"Confirm the same device ID to erase all user settings")
             cleared=manage(port,target,action,confirm="ERASE "+target)
             check(cleared.get("cleared") is True,"Wipe not confirmed")
-            if any(name in cleared for name in ("apSsid","setupPassword","claimCode")):
-                check(valid_setup_name(target,cleared.get("apSsid")) and matches(cleared.get("setupPassword"),HEX32)
-                      and ((cleared["apSsid"]=="FCS-"+target[-6:] and "claimCode" not in cleared)
-                           or matches(cleared.get("claimCode"),r"[0-9]{8}")),
+            if any(name in cleared for name in ("apSsid","setupPassword","nameIndex")):
+                check(valid_setup_name(target,cleared.get("apSsid"),cleared.get("nameIndex",0)) and
+                      matches(cleared.get("setupPassword"),r"(?:[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}|[0-9a-f]{32})"),
                       "Unexpected setup reply. Recheck the board by USB.")
-            print("Board cleared. Wait for reboot and claim by USB. Hotspot credentials and codes are not printed. "
+            print("Board cleared. Wait for reboot and claim by USB. Hotspot credentials are not printed. "
                   "Old Gateway files and cloud records remain separate.")
             return
         g=None if action=="claim" else read_file(path,target)

@@ -90,7 +90,11 @@ const node = (command, args) => deviceRequest(selected,command,args);
 async function manage(command,args={}) {
     if (!usbAvailable(selected)) throw Error('此操作需要 USB 连接');
     const r = await rpc('usb.manage',{deviceId:selected.deviceId,port:selected.usbPort,command,arguments:args});
-    return r.result;
+    // Ordinary USB status replies can contain credentials. Only the dedicated
+    // owner dialogs above may render a network password.
+    const {ok,sourceId,state,ip,apActive,bleEnabled,bleSupported,networks}=r.result;
+    return {ok,sourceId,state,ip,apActive,bleEnabled,bleSupported,
+        networks:Array.isArray(networks)?networks.map(n=>({ssid:n.ssid})):undefined};
 }
 function button(id,fn,success='操作完成') {
     $(id).onclick = async()=>{
@@ -492,20 +496,31 @@ const localPairing=()=>host?.capabilities.usbPairing && host.platform==='windows
 let secretTimer;
 function hideSecret(){
     clearTimeout(secretTimer);
-    for(const id of ['reset-ssid','reset-password','reset-code','reset-guidance','reset-key-label'])text(id,'');
-    $('reset-code-row').hidden=true;
+    for(const id of ['reset-ssid','reset-password','hotspot-summary','hotspot-password'])text(id,'');
     if($('reset-secret').open)$('reset-secret').close();
+    if($('hotspot-secret').open)$('hotspot-secret').close();
 }
 $('secret-close').onclick=hideSecret;
+$('hotspot-close').onclick=hideSecret;
 $('reset-secret').addEventListener('close',hideSecret);
+$('hotspot-secret').addEventListener('close',hideSecret);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hideSecret()});
 window.addEventListener('pagehide',hideSecret);
 
-async function setupName(id) {
-    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id)));
+const setupAlphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+async function setupName(id,ownershipId,nameIndex=0) {
+    if(!Number.isInteger(nameIndex) || nameIndex<0 || nameIndex>65535)throw Error();
+    const digest=async value=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+    const bytes=await digest(nameIndex?id+'\n'+nameIndex:id);
     const pair=n=>'BCDFGHJKMNPRSTWY'[n>>2]+'AEOU'[n&3];
     const first=bytes[0]&63,last=bytes[4]&63;
-    const middle=[1,2,3].map(k=>'23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[bytes[k]&31]).join('');
+    const segment=d=>[1,2,3].map(k=>setupAlphabet[d[k]&31]).join('');
+    let middle=segment(bytes);
+    if(ownershipId){
+        const d=await digest(id+'\n'+ownershipId);
+        const current=segment(d);
+        middle=current===middle?setupAlphabet[(d[1]+1)&31]+current.slice(1):current;
+    }
     return 'FC-'+pair(first)+'-'+middle+'-'+pair(first===last?(last+1)&63:last);
 }
 
@@ -522,17 +537,11 @@ async function clearBoard(entry) {
         entry.note='';
         inventories.delete(deviceId);health.delete(deviceId);
         text('status',pairingNotes.cleared);
-        const legacy=answer.apSsid==='FCS-'+deviceId.slice(-6);
-        const hasCode=typeof answer.claimCode==='string' && /^[0-9]{8}$/.test(answer.claimCode);
-        if(answer.apSsid && (!legacy && answer.apSsid!==await setupName(deviceId) ||
-            !hasCode && !(legacy && answer.claimCode==null) || typeof answer.setupPassword!=='string' ||
-            !/^[a-f0-9]{32}$/.test(answer.setupPassword)))throw Error();
+        const legacy=(answer.nameIndex===undefined || answer.nameIndex===0) && answer.apSsid==='FCS-'+deviceId.slice(-6);
+        if(answer.apSsid && (!legacy && answer.apSsid!==await setupName(deviceId,null,answer.nameIndex) ||
+            typeof answer.setupPassword!=='string' || !/^(?:[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}|[a-f0-9]{32})$/.test(answer.setupPassword)))throw Error();
         if(!document.hidden && localPairing() && answer.apSsid){
-            text('reset-guidance',hasCode?'热点密码在本板清空后可复用。认领码仅供本次认领，丢失后可改用 USB。若旧机主知道热点密码，请在可信环境配网或使用 USB。':'旧固件请使用本次显示的热点密码。');
-            text('reset-key-label',hasCode?'固定热点密码':'热点密码');
             text('reset-ssid',answer.apSsid);text('reset-password',answer.setupPassword);
-            $('reset-code-row').hidden=!hasCode;
-            if(hasCode)text('reset-code',answer.claimCode);
             $('reset-secret').showModal();
             secretTimer=setTimeout(hideSecret,60000);
         }
@@ -588,6 +597,44 @@ function showWireless(devices) {
     }
 }
 
+function gatewayHotspot(entry) {
+    const {deviceId,port,result}=entry;
+    const section=el('details',''),bar=el('div','','bar'),state=el('p','','muted');
+    section.append(el('summary','网关热点'),el('small','默认关闭。开启后可同时接入 4 台设备，仅提供发现和签名读取。此热点独立于首次配对和限时配网热点。'),bar,state);
+    for(const [action,label] of [['show','查看网关密码'],['enable','开启网关热点'],['disable','关闭网关热点']]){
+        const button=el('button',label);
+        button.disabled=working || !reachable;
+        bar.append(button);
+        button.onclick=async()=>{
+            if(working || !reachable || !localPairing() || pairing.get(deviceId)!==entry || entry.result!==result)return;
+            if(action!=='show' && !confirm('确认对 '+deviceId+' 执行「'+label+'」？'+
+                (action==='enable'?'开启后将持续提供局域网读数接入，不能同时开启限时配网热点。':'连接此热点的设备将断开。')))return;
+            working=true;controls();
+            state.textContent='正在核验设备与机主授权…';
+            try {
+                const {ownershipId,readerId}=result;
+                const {pairing:answer}=await rpc('usb.gateway',{deviceId,port,arguments:{ownershipId,readerId,action}});
+                if(!localPairing() || pairing.get(deviceId)!==entry)return;
+                if(answer?.state!=='gateway' || answer.gatewaySsid!==await setupName(deviceId,ownershipId,answer.nameIndex) ||
+                    typeof answer.gatewayActive!=='boolean' || typeof answer.gatewayEnabled!=='boolean')throw Error();
+                state.textContent=answer.gatewaySsid+' · '+(answer.gatewayActive?'运行中 · 192.168.8.1:8766':
+                    answer.gatewayEnabled?'已启用，当前暂停。若家庭 Wi-Fi 也使用 192.168.8.x，请先更换家庭网络的网段。':'已关闭');
+                if(action==='show' && !document.hidden){
+                    if(typeof answer.gatewayPassword!=='string' || !/^[a-f0-9]{20}$/.test(answer.gatewayPassword))throw Error();
+                    text('hotspot-summary',state.textContent);
+                    text('hotspot-password',answer.gatewayPassword);
+                    $('hotspot-secret').showModal();
+                    secretTimer=setTimeout(hideSecret,60000);
+                }
+            } catch {
+                hideSecret();
+                state.textContent='无法核实网关热点状态。请检查设备固件和本机 USB 授权，刷新后再试。';
+            } finally {working=false;controls();}
+        };
+    }
+    return section;
+}
+
 function showPairing(entry) {
     const {deviceId,port,result,row}=entry;
     const info=el('div','');
@@ -604,6 +651,7 @@ function showPairing(entry) {
     }
     const claim=result.state==='empty';
     if(!claim && result.state!=='owner')return;
+    if(!claim)info.append(gatewayHotspot(entry));
     const action=el('button',claim?'USB 确认认领到本机':'手机配对',claim?'primary':'');
     action.disabled=working || !reachable;
     row.append(action);

@@ -9,7 +9,9 @@ internal static class PairingChecks
         string admin = new('d', 64), read = new('e', 64);
         string physical = id, epoch = "";
         bool legacy = false, discovery = false, mismatch = false, available = true, badGrant = false;
-        int claims = 0, writes = 0, wipes = 0;
+        int claims = 0, writes = 0, wipes = 0, hotspotCalls = 0;
+        bool hotspotEnabled = false;
+        var hotspotPassword = new string('f', 20);
         var directory = Directory.CreateTempSubdirectory("fc-pairing-").FullName;
         var file = Path.Combine(directory, "access", id + ".json");
         var mobile = Path.Combine(directory, "mobile-quick.json");
@@ -30,7 +32,7 @@ internal static class PairingChecks
                     args.GetProperty("challenge").GetString() != challenge) throw new Exception("Missing erase confirmation");
                 wipes++;
                 epoch = "";
-                return Result(new { cleared = true, apSsid = "FC-WU-DRW-NA", setupPassword = new string('1',32), claimCode = "00012345" });
+                return Result(new { cleared = true, apSsid = "FC-WO-A35-JU", nameIndex = 1, setupPassword = "ABC23456HJ" });
             }
             if (op == "ownership.claim")
             {
@@ -48,6 +50,16 @@ internal static class PairingChecks
             access.UsbPayload(Wire("CHALLENGE", null, null), Guid.NewGuid().ToString("N"), command, payload!, directory);
             if (op == "ownership.list") return Result(new { discoveryEnabled = discovery, readers = new[] {
                 new { readerId = mismatch ? owner : reader, upload = false } } });
+            if (op == "ownership.gateway")
+            {
+                hotspotCalls++;
+                if (args.GetProperty("deviceId").GetString() != id || args.EnumerateObject().Count() != 2)
+                    throw new Exception("Unexpected hotspot operation");
+                var action = args.GetProperty("action").GetString();
+                if (action != "show") hotspotEnabled = action == "enable";
+                return Result(new { gatewaySsid = "FC-WO-PNY-JU", nameIndex = 1, gatewayPassword = hotspotPassword,
+                    gatewayEnabled = hotspotEnabled, gatewayActive = false });
+            }
             if (op == "ownership.discovery")
             {
                 writes++;
@@ -78,6 +90,16 @@ internal static class PairingChecks
                 FcsPairing.SetupName("c3-bh1750-000000000a37") == "FC-YU-GBY-BA" &&
                 FcsPairing.ValidSetupName(id, "FCS-040506") && !FcsPairing.ValidSetupName(id, "FCS-040507") &&
                 !FcsPairing.ValidSetupName(id, "FC-GE-LJ3-GO"), "board-specific Wi-Fi label and legacy compatibility");
+            check(FcsPairing.SetupName(id, owner) == "FC-WU-PNY-NA" &&
+                FcsPairing.SetupName(id, "00000000000000000000000000004082") == "FC-WU-ERW-NA" &&
+                FcsPairing.ValidSetupPassword("ABC23456HJ") && FcsPairing.ValidSetupPassword(new string('e',32)) &&
+                !FcsPairing.ValidSetupPassword("ABC23456I0"), "gateway name collision guard and setup password formats");
+            check(FcsPairing.SetupName(id, owner, 1) == "FC-WO-PNY-JU" &&
+                FcsPairing.ValidSetupName(id, "FC-WO-A35-JU", 1) &&
+                FcsPairing.ValidSetupName(id, "FC-BO-QQJ-HU", 65535) &&
+                !FcsPairing.ValidSetupName(id, "FCS-040506", 1), "batch label indices and legacy-name restriction");
+            foreach (var nameIndex in new object[] {false, "1", -1, 65536, 1.5})
+                Reject(() => FcsPairing.NameIndex(Json(new { nameIndex })), "invalid batch index rejected");
             var pin = new { ownershipId = owner, readerId = reader };
             check(Run("usb.probe").State == "empty" && claims == 0 && !File.Exists(file), "inspection has no side effects");
             Reject(() => Run("usb.claim", new { confirm = "CLAIM other" }), "exact board confirmation");
@@ -98,16 +120,27 @@ internal static class PairingChecks
             check(Run("usb.clear", clear).State == "changed" && wipes == 0, "reset cannot follow changed owner");
             epoch = owner;
             var reset = Run("usb.clear", clear);
-            check(reset.State == "cleared" && reset.ApSsid == "FC-WU-DRW-NA" && wipes == 1 && reset.SetupPassword != null &&
-                reset.ClaimCode == "00012345" && !reset.ToString().Contains(reset.SetupPassword) &&
-                !reset.ToString().Contains(reset.ClaimCode), "fixed hotspot and separate single-use claim code");
+            check(reset.State == "cleared" && reset.ApSsid == "FC-WO-A35-JU" && reset.NameIndex == 1 && wipes == 1 && reset.SetupPassword != null &&
+                !reset.ToString().Contains(reset.SetupPassword), "fixed hotspot password is private");
             var result = Run("usb.claim", claim);
             check(result.State == "owner" && result.DiscoveryEnabled == false && claims == 1 && writes == 0 &&
                 FcsAccess.Load(directory, id, true)!.Scope == new FcsScope(owner, reader, false, true) &&
                 !JsonSerializer.Serialize(result).Contains(admin), "private claim persisted and verified without disclosing the key");
             mismatch = true;
+            FcsPairingResult Hotspot(string action) => Run("usb.gateway", new { pin.ownershipId, pin.readerId, action });
+            check(Hotspot("show").State == "unverified" && hotspotCalls == 0, "hotspot requires primary reader and explicit action");
             check(Run("usb.mobile", pin).State == "unverified" && !File.Exists(mobile), "primary reader required");
             mismatch = false;
+            Reject(() => Hotspot("rotate"), "unknown hotspot command refused");
+            check(Run("usb.gateway", new { ownershipId = owner, readerId = owner, action = "enable" }).State == "changed" &&
+                hotspotCalls == 0, "stale owner cannot enable gateway");
+            var shown = Hotspot("show");
+            check(shown.GatewayPassword == hotspotPassword && shown.GatewayEnabled == false && shown.NameIndex == 1 &&
+                !shown.ToString().Contains(hotspotPassword), "explicit owner query shows gateway secret");
+            var enabled = Hotspot("enable");
+            check(enabled.GatewayEnabled == true && enabled.GatewayActive == false &&
+                !JsonSerializer.Serialize(enabled).Contains(hotspotPassword) && Hotspot("disable").GatewayPassword == null &&
+                !hotspotEnabled && hotspotCalls == 3, "hotspot enable and disable never return password");
             check(Run("usb.mobile", new { ownershipId = owner, readerId = owner }).State == "changed", "stale mobile pin rejected");
             available = false;
             check(Run("usb.mobile", pin).State == "noLight" && !File.Exists(mobile), "unreadable signal not exported");

@@ -15,6 +15,11 @@ ID="c3-bh1750-010203040506"
 class Provisioning(unittest.TestCase):
     def test_public_label_and_legacy_match_only_the_selected_board(self):
         self.assertEqual(client.setup_name(ID), "FC-WU-DRW-NA")
+        self.assertEqual(client.setup_name(ID, 1), "FC-WO-A35-JU")
+        self.assertEqual(client.setup_name(ID, 65535), "FC-BO-QQJ-HU")
+        self.assertFalse(client.valid_setup_name(ID, "FCS-040506", 1))
+        for index in (True, -1, 65536, 1.5, "1", None):
+            self.assertFalse(client.valid_setup_name(ID, "FC-WO-A35-JU", index))
         self.assertEqual(client.setup_name("c3-bh1750-000000000136"), "FC-GE-LJ3-GO")
         self.assertEqual(client.setup_name("c3-bh1750-000000000a37"), "FC-YU-GBY-BA")
         self.assertEqual(client.setup_name("c3-bh1750-ffffffffffff"), "FC-FO-27J-DO")
@@ -24,22 +29,26 @@ class Provisioning(unittest.TestCase):
         with self.assertRaises(client.SetupError):
             client.setup_name(ID.upper())
 
-    def test_reset_secrets_never_print_and_modern_reply_requires_eight_digits(self):
-        reply = dict(cleared=True, apSsid="FC-WU-DRW-NA", setupPassword="b"*32, claimCode="00123456")
+    def test_reset_passwords_are_checked_and_never_printed(self):
+        reply = dict(cleared=True, apSsid="FC-WU-DRW-NA", setupPassword="ABC23456HJ")
         args = ["tool","--port","COM7","--device",ID,"clear","--confirm-erase",ID]
         with patch.object(client,"manage",return_value=reply), patch.object(client,"open_port"), \
              patch.object(sys,"argv",args), patch.object(sys,"stdout",io.StringIO()) as out:
             client.main()
-            for bad in ("1234567", "０１２３４５６７", "1234567x", 12345678, None):
-                reply["claimCode"]=bad
+            self.assertNotIn(reply["setupPassword"],out.getvalue())
+            for bad in ("ABC23456HI", "ABC23456H0", "ABC23456H", "０１２３４５６７８９", "a"*10, 12345678, None):
+                reply["setupPassword"]=bad
                 with self.assertRaises(client.SetupError):
                     client.main()
-            del reply["claimCode"]
+            reply["setupPassword"]="b"*32
+            client.main()
+            reply.update(nameIndex=1,apSsid="FC-WO-A35-JU")
+            client.main()
+            reply["apSsid"]="FCS-040506"
             with self.assertRaises(client.SetupError):
                 client.main()
-            reply["apSsid"]="FCS-040506"
+            reply["nameIndex"]=0
             client.main()
-            self.assertNotIn("00123456",out.getvalue())
             self.assertNotIn(reply["setupPassword"],out.getvalue())
 
     def setUp(self):
@@ -82,6 +91,9 @@ class Provisioning(unittest.TestCase):
                 reply["apSsid"]="FC-WU-DRW-NA"
                 client.open_setup(None,ID,self.grant)
                 self.assertIn("FC-WU-DRW-NA",out.getvalue())
+                reply.update(nameIndex=1,apSsid="FC-WO-A35-JU")
+                client.open_setup(None,ID,self.grant)
+                self.assertIn("FC-WO-A35-JU",out.getvalue())
                 reply["apSsid"]="wrong"
                 with self.assertRaises(client.SetupError):
                     client.open_setup(None,ID,self.grant)

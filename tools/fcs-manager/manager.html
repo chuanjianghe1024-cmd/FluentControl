@@ -160,12 +160,19 @@ fieldset:disabled{opacity:.8}
 <dialog id="reset-secret" aria-labelledby="reset-title">
 <h2 id="reset-title">已清空 · 重新认领</h2>
 <p>家庭 Wi-Fi 和原机主授权已删除。等设备重启后连接配对热点，10 分钟内到 http://192.168.4.1 重新认领。</p>
-<p id="reset-guidance"></p>
+<p>本板固定热点密码可重复使用，清空后的配对窗口内请立即认领。若旧机主知道密码，请在可信环境操作或通过 USB 认领和配网。</p>
 <p>此处仅显示一次，60 秒后或切换页面即清除。</p>
 <p>配对热点　<strong id="reset-ssid"></strong></p>
-<p><span id="reset-key-label"></span>　<strong id="reset-password"></strong></p>
-<p id="reset-code-row" hidden>一次性认领码　<strong id="reset-code"></strong></p>
+<p>配对热点密码　<strong id="reset-password"></strong></p>
 <p><button id="secret-close">已记下，关闭</button></p>
+</dialog>
+<dialog id="hotspot-secret" aria-labelledby="hotspot-title">
+<h2 id="hotspot-title">网关热点 · 当前归属</h2>
+<p id="hotspot-summary"></p>
+<p>网关热点密码　<strong id="hotspot-password"></strong></p>
+<p>仅给受信任的设备。最多 4 台接入。连接后仍需独立授权才能读取信号，不能浏览配网页或经此热点上网。</p>
+<p>60 秒后或切换页面即清除显示。</p>
+<p><button id="hotspot-close">关闭</button></p>
 </dialog>
 <main id="devices" hidden>
 <aside>

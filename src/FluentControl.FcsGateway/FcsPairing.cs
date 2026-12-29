@@ -3,12 +3,14 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 // Only a verified primary reader can prepare an invitation. This record, never
 // the grant or a raw USB frame, is returned through the manager pipe.
 internal sealed record FcsPairingResult(string State, string? OwnershipId = null, string? ReaderId = null,
     bool? DiscoveryEnabled = null, string? ResetPin = null, string? ApSsid = null, string? SetupPassword = null,
-    string? ClaimCode = null)
+    string? GatewaySsid = null, bool? GatewayEnabled = null, bool? GatewayActive = null, int NameIndex = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GatewayPassword = null)
 {
     public override string ToString() => State;
 }
@@ -21,19 +23,40 @@ internal static class FcsPairing
     private static void Require(bool condition) { if (!condition) throw Invalid(); }
 
     // A display name only. Neither the SSID nor this hash authorizes a request.
-    internal static string SetupName(string id)
+    private const string Alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    internal static int NameIndex(JsonElement reply)
     {
-        Require(FcsAccess.Protected(id));
-        static string Pair(int n) => string.Concat("BCDFGHJKMNPRSTWY"[n >> 2], "AEOU"[n & 3]);
-        const string alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-        var d = SHA256.HashData(Encoding.ASCII.GetBytes(id));
-        int i = d[0] & 63, j = d[4] & 63;
-        if (i == j) j = (j + 1) & 63;
-        return $"FC-{Pair(i)}-{alphabet[d[1] & 31]}{alphabet[d[2] & 31]}{alphabet[d[3] & 31]}-{Pair(j)}";
+        if (!reply.TryGetProperty("nameIndex", out var index)) return 0;
+        if (index.ValueKind != JsonValueKind.Number || !index.TryGetInt32(out var n) || n is < 0 or > 65535) throw Invalid();
+        return n;
     }
 
-    internal static bool ValidSetupName(string id, string? name) =>
-        FcsAccess.Protected(id) && (name == SetupName(id) || name == "FCS-" + id[^6..]);
+    internal static string SetupName(string id, string? ownershipId = null, int nameIndex = 0)
+    {
+        Require(FcsAccess.Protected(id) && nameIndex is >= 0 and <= 65535);
+        static string Pair(int n) => string.Concat("BCDFGHJKMNPRSTWY"[n >> 2], "AEOU"[n & 3]);
+        var seed = nameIndex == 0 ? id : id + "\n" + nameIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var d = SHA256.HashData(Encoding.ASCII.GetBytes(seed));
+        int i = d[0] & 63, j = d[4] & 63;
+        if (i == j) j = (j + 1) & 63;
+        static string Middle(byte[] bytes) => $"{Alphabet[bytes[1] & 31]}{Alphabet[bytes[2] & 31]}{Alphabet[bytes[3] & 31]}";
+        var middle = Middle(d);
+        if (ownershipId != null)
+        {
+            Require(FcsAccess.Hex(ownershipId, 32));
+            var current = SHA256.HashData(Encoding.ASCII.GetBytes(id + "\n" + ownershipId));
+            var label = Middle(current);
+            middle = label == middle ? Alphabet[(current[1] + 1) & 31] + label[1..] : label;
+        }
+        return $"FC-{Pair(i)}-{middle}-{Pair(j)}";
+    }
+
+    internal static bool ValidSetupName(string id, string? name, int nameIndex = 0) =>
+        FcsAccess.Protected(id) && nameIndex is >= 0 and <= 65535 &&
+        (name == SetupName(id, nameIndex: nameIndex) || nameIndex == 0 && name == "FCS-" + id[^6..]);
+
+    internal static bool ValidSetupPassword(string? value) =>
+        value is { Length: 10 } && value.All(c => Alphabet.Contains(c)) || FcsAccess.Hex(value, 32);
 
     private static void Unique(JsonElement value)
     {
@@ -167,9 +190,11 @@ internal static class FcsPairing
                 break;
             case "usb.mobile":
             case "usb.discovery":
+            case "usb.gateway":
                 Require(args.EnumerateObject().Count() == (operation == "usb.mobile" ? 2 : 3) &&
                     FcsAccess.Hex(args.GetProperty("ownershipId").GetString(), 32) && FcsAccess.Hex(args.GetProperty("readerId").GetString(), 32));
                 if (operation == "usb.discovery") Require(args.GetProperty("enabled").ValueKind is JsonValueKind.True or JsonValueKind.False);
+                if (operation == "usb.gateway") Require(args.GetProperty("action").GetString() is "show" or "enable" or "disable");
                 break;
             default: throw Invalid();
         }
@@ -194,23 +219,17 @@ internal static class FcsPairing
             var frame = Call(exchange, id, "ownership.clear", new { deviceId = id, challenge, confirm = "ERASE " + id }, null);
             var cleared = frame.GetProperty("extensions").GetProperty("fcs.access");
             Require(cleared.GetProperty("cleared").GetBoolean());
+            var nameIndex = NameIndex(cleared);
             if (!cleared.TryGetProperty("apSsid", out var ssidField))
             {
-                Require(!cleared.TryGetProperty("setupPassword", out _) && !cleared.TryGetProperty("claimCode", out _));
+                Require(nameIndex == 0 && !cleared.TryGetProperty("setupPassword", out _));
                 return new("cleared");
             }
             var ssid = ssidField.GetString();
-            Require(ValidSetupName(id, ssid));
+            Require(ValidSetupName(id, ssid, nameIndex));
             var secret = cleared.GetProperty("setupPassword").GetString();
-            Require(FcsAccess.Hex(secret, 32));
-            string? code = null;
-            if (cleared.TryGetProperty("claimCode", out var codeField))
-            {
-                code = codeField.GetString();
-                Require(code is { Length: 8 } && code.All(char.IsAsciiDigit));
-            }
-            else Require(ssid == "FCS-" + id[^6..]);
-            return new("cleared", ApSsid: ssid, SetupPassword: secret, ClaimCode: code);
+            Require(ValidSetupPassword(secret));
+            return new("cleared", ApSsid: ssid, SetupPassword: secret, NameIndex: nameIndex);
         }
         if (legacy) return new("legacy", ResetPin: resetPin);
         if (owner == "")
@@ -240,11 +259,28 @@ internal static class FcsPairing
         bool? discovery;
         try { access = Verify(exchange, directory, id, owner!, out discovery); }
         catch (Exception e) when (Recoverable(e)) { return new("unverified", ResetPin: resetPin); }
-        if (operation is "usb.mobile" or "usb.discovery")
+        if (operation is "usb.mobile" or "usb.discovery" or "usb.gateway")
         {
             var scope = access.Scope;
             if (scope.OwnershipId != args.GetProperty("ownershipId").GetString() ||
                 scope.ReaderId != args.GetProperty("readerId").GetString()) return new("changed");
+            if (operation == "usb.gateway")
+            {
+                var action = args.GetProperty("action").GetString();
+                var frame = Call(exchange, id, "ownership.gateway", new { deviceId = id, action }, access);
+                var details = frame.GetProperty("extensions").GetProperty("fcs.access");
+                var name = details.GetProperty("gatewaySsid").GetString();
+                var enabled = details.GetProperty("gatewayEnabled").GetBoolean();
+                var active = details.GetProperty("gatewayActive").GetBoolean();
+                var nameIndex = NameIndex(details);
+                Require(name == SetupName(id, scope.OwnershipId, nameIndex) && access.SameOwner(FcsAccess.Load(directory, id, usb: true)));
+                // A setter may receive the full firmware reply. Do not pass a
+                // password to the browser unless the owner requested display.
+                var password = action == "show" ? details.GetProperty("gatewayPassword").GetString() : null;
+                if (action == "show") Require(FcsAccess.Hex(password, 20));
+                return new("gateway", GatewaySsid: name, GatewayEnabled: enabled,
+                    GatewayActive: active, GatewayPassword: password, NameIndex: nameIndex);
+            }
             if (operation == "usb.discovery")
             {
                 var enabled = args.GetProperty("enabled").GetBoolean();

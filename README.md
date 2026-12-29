@@ -100,6 +100,8 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 
 **当前状态：FCSD 尚无已发布附件，因此上述完整下载自制流程尚未开放。** FC 的已发布版本、开发分支功能和未来固件包不能视为同一套已验证组合；公开的完整接线/首次安装资料、首个固件及按需 Gateway 包、实机联调仍需补齐。L7 外壳实物配合及生产摆盘也仍待验证。下载 GitHub 自动生成的 Source code ZIP 不能代替固件包。
 
+**可选 C3 网关热点**　机主可在本机 USB 管理页开启独立热点，供最多 4 台设备发现节点并签名读取。默认关闭，不开放配网页或共享上网。详见[热点与授权](docs/fcs-ownership.md)。
+
 **二手 C3 与借用网关**　配套预览固件在检测到 Wi-Fi 断开或重连时清掉板上读数，保留原归属。接手旧板请先离线[清空并重新认领](docs/fcs-ownership.md)，再接自己的 Wi-Fi。借用网关可单独授予实时只读权限。原主机和云端的历史由原用户另行管理。
 
 [离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。
@@ -224,6 +226,8 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 6. **Validate, then enable**: leave automation off initially. Verify device identity, readings that respond to light/shade, offline status after disconnect and recovery after reconnect. Confirm manual monitor brightness control before explicitly enabling automation; check limits, HDR restrictions and manual override. Record the FC, firmware, Gateway (if used) and model versions with test results.
 
 **Current status: FCSD has no published assets, so the complete download-and-build workflow is not available yet.** Released FC versions, development-branch features and future firmware packages are not a single validated combination. Complete public wiring/first-install instructions, initial firmware and any required Gateway packages, and physical end-to-end validation remain pending. L7 physical fit and production plates also need validation. GitHub's generated Source code ZIP is not a firmware package.
+
+**Optional C3 gateway hotspot**　Owners may enable a separate network in the local USB manager for discovery and authenticated reads by up to four clients. Disabled by default. No setup page or Internet sharing. See [ownership and access](docs/fcs-ownership.md).
 
 **Used C3 boards and borrowed Gateways**　The matching preview firmware clears readings on detected Wi-Fi disconnects or reconnects while preserving ownership. [Wipe and reclaim a used board offline](docs/fcs-ownership.md) before connecting it to your network. Give a borrowed Gateway its own live-only grant. Existing host and cloud history stays with the original user.
 

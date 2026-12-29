@@ -7,7 +7,7 @@ module.exports=async function pairing(browser) {
     const deviceId='c3-bh1750-010203040506',port='COM4';
     const ownershipId='a'.repeat(32),readerId='b'.repeat(32);
     let state='empty',discoveryEnabled=false,reject=false,imported=false;
-    const resetPin='c'.repeat(64),setupPassword='d'.repeat(32);
+    const resetPin='c'.repeat(64),setupPassword='ABC23456HJ',gatewayPassword='e'.repeat(20);
     const devices=[{deviceId,usbPort:port,status:'online',transport:'usb'},
         {deviceId:'c3-bh1750-060504030201',status:'online',transport:'lan'},
         {deviceId:'another-board',usbPort:'COM1',status:'online'}];
@@ -43,7 +43,13 @@ module.exports=async function pairing(browser) {
             assert.equal(q.deviceId,deviceId);assert.equal(q.port,port);
             if(q.operation==='usb.clear') {
                 assert.deepEqual(q.arguments,{confirm:'ERASE '+deviceId,resetPin});
-                return route.fulfill({json:{pairing:{state:'cleared',setupPassword,apSsid:'FC-WU-DRW-NA',claimCode:'00123456'}}});
+                return route.fulfill({json:{pairing:{state:'cleared',setupPassword,apSsid:'FC-WO-A35-JU',nameIndex:1}}});
+            } else if(q.operation==='usb.gateway'){
+                const {action}=q.arguments;
+                assert.deepEqual(q.arguments,{ownershipId,readerId,action});
+                assert.ok(['show','enable','disable'].includes(action));
+                return route.fulfill({json:{pairing:{state:'gateway',gatewaySsid:'FC-WO-PNY-JU',nameIndex:1,
+                    gatewayEnabled:action==='enable',gatewayActive:false,...action==='show'?{gatewayPassword}:{}}}});
             } else if(q.operation==='usb.claim') {
                 assert.deepEqual(q.arguments,{confirm:'CLAIM '+deviceId});
                 if(reject)return route.abort();
@@ -99,6 +105,24 @@ module.exports=async function pairing(browser) {
         await quick.getByText('开启开机提示').click();
         await quick.getByText('关闭开机提示').waitFor();
         assert.equal(count('usb.discovery'),1);
+        await quick.locator('summary').filter({hasText:'网关热点'}).click();
+        assert.equal(count('usb.gateway'),0);
+        page.once('dialog',dialog=>dialog.dismiss());
+        await quick.getByText('开启网关热点').click();
+        assert.equal(count('usb.gateway'),0);
+        page.once('dialog',dialog=>dialog.accept());
+        await quick.getByText('开启网关热点').click();
+        await quick.getByText('192.168.8.x',{exact:false}).waitFor();
+        assert.ok(!(await page.content()).includes(gatewayPassword));
+        page.once('dialog',dialog=>dialog.accept());
+        await quick.getByText('关闭网关热点').click();
+        await quick.getByText('FC-WO-PNY-JU · 已关闭').waitFor();
+        await quick.getByText('查看网关密码').click();
+        await page.locator('#hotspot-secret[open]').waitFor();
+        assert.equal(await page.locator('#hotspot-password').textContent(),gatewayPassword);
+        await page.locator('#hotspot-close').click();
+        assert.ok(!(await page.content()).includes(gatewayPassword));
+        assert.equal(count('usb.gateway'),3);
         assert.equal(count('usb.clear'),0);
         const handover=quick.getByText('USB 交接');
         await handover.click();
@@ -111,13 +135,11 @@ module.exports=async function pairing(browser) {
         });
         await quick.getByText('清空板上用户数据').click();
         await page.locator('#reset-secret[open]').waitFor();
-        assert.equal(await page.locator('#reset-ssid').textContent(),'FC-WU-DRW-NA');
-        assert.equal(await page.locator('#reset-code').textContent(),'00123456');
+        assert.equal(await page.locator('#reset-ssid').textContent(),'FC-WO-A35-JU');
         assert.equal(await page.locator('#reset-password').textContent(),setupPassword);
         assert.equal(count('usb.clear'),1);
         await page.locator('#secret-close').click();
         assert.ok(!(await page.content()).includes(setupPassword));
-        assert.ok(!(await page.content()).includes('00123456'));
         assert.equal(count('access.import'),0);
         await page.locator('#owner-file').setInputFiles({name:'owner.json',mimeType:'application/json',
             buffer:Buffer.from(JSON.stringify({deviceId:devices[1].deviceId,ownerKey:'private-fixture'}))});
