@@ -66,6 +66,12 @@ Close normally to keep FC in the tray; exit from the tray before manually instal
 Firmware, board/sensor combinations and official setup links live in [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors), currently private. v0.3.135 ships native RP2040 USB subscriptions, 0.2-second–24-hour sampling and 64 MiB rolling local history across subscriptions. Install compatible firmware, close Thonny, then discover the device under Settings → Adaptive presets → Illuminance; HTTP sources are also supported. Adding a source records the active source while leaving brightness automation off. See the [connection guide and validation boundary](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). Windows/WinUI/MSI/Setup automation passed; physical RP2040 integration, real displays and mixed DPI remain unverified. This describes v0.3.135. For C3 preview builds, use the Gateway manager below.
 
 
+### 神牛 LE300Bi / Godox LE300Bi
+
+配套 C3 或 S3-BOX-3 预览固件通过 USB 提供蓝牙。先使用本机适配器扫描和预览照度联动，保留原有 App 绑定。见[验证步骤](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-godox.md)。
+
+Use the local [USB adapter](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-godox.md) to scan and preview lighting changes. Keep existing app bindings. Physical testing is pending.
+
 ### S3 桌面助手 / S3 desktop assistant
 
 ESP32-S3-BOX-3 开发预览可以独立查看 C3 读数，也可以挂载到上级网关。在 FC 中勾选上级提供的光照信号。见[模块、USB 工具和挂载步骤](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-terminal.md)。

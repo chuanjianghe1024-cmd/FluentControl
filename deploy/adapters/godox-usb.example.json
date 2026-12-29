@@ -1,0 +1,22 @@
+{
+  "adapterId": "godox",
+  "endpoint": {
+    "port": 18767,
+    "tokenFile": "/var/lib/fcs/adapter-tokens/godox.token"
+  },
+  "mac": "aabbccddeeff",
+  "inputs": [
+    {
+      "deviceId": "ext-godox-desk",
+      "sensorId": "le300bi",
+      "signalId": "brightness",
+      "staleMilliseconds": 30000
+    },
+    {
+      "deviceId": "ext-godox-desk",
+      "sensorId": "le300bi",
+      "signalId": "colorTemperature",
+      "staleMilliseconds": 30000
+    }
+  ]
+}

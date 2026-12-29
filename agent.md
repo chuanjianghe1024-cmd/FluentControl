@@ -1,5 +1,9 @@
 # FluentControl 项目结构、开发规范与计划
 
+## 神牛 LE300Bi USB 桥（2026-12-29）
+
+参见 [Gateway 实测指南](docs/fcs-godox.md)。板端固件由 FCS 仓库维护。主机在 tools/gateway-adapters 下复用 terminal_usb.UsbLink，godox_bridge 负责 USB 会话，godox_driver 对接固定版本的可选 Mesh 库，godox_usb 负责显式配网、预览和执行照度预设以及发布回读值。USB 独占，FC 只订阅，禁止把密钥、通用 BLE 写入或未确认的请求值加入订阅。安装 requirements-godox.txt 后运行 python -m unittest discover -s tests/fcs-adapters -v 可额外覆盖真实依赖的离线传输测试。尚需两种板型的配网、照度联动、面板对照和 Wi-Fi 共存实测。不要在已绑定的灯上自动重置或重新配网。
+
 ## 硬件路线调整（2026-10-29）
 
 传感器节点与通用采集模块继续面向 ESP32-C3。2026-12-28 增加 ESP32-S3-BOX-3 桌面交互终端，使用单独的固件、I/O 清单与刷写流程。CH552 停止新增功能，仅保留已有源码、HEX、接线、测试资料与既有 USB 读取实现；不删除历史版本或旧设备配置。

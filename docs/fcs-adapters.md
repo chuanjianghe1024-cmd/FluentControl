@@ -1,5 +1,7 @@
 # Gateway 有线与 ROS 2 适配器 / Wired and ROS 2 adapters
 
+[神牛 LE300Bi USB 蓝牙桥 / Godox BLE bridge](fcs-godox.md) 使用带 light.godox 的 C3 或 S3-BOX-3 开发固件。灯光控制限本机 USB，回读信号可按下文的 custom 授权接入。/ Control stays on the local host. Readback uses a custom grant.
+
 开发预览，尚未进入正式 FC/FCSD 发行包。入口仍是 **FCS Gateway → 设备 → 传感器 → 信号**；FC 只勾选可订阅设备。现有自动亮度只消费 `illuminance / number / lx`，不把电压等任意数值当成光照。C3 固件、USB 恢复与 `fcs-node/2` 物理硬件声明不变。
 
 Development preview, not a production FC/FCSD release. Gateway owns adapters and the device/sensor/signal catalog. FC consumes subscriptions; automatic brightness requires numeric illuminance in lux. C3 firmware, recovery and manufacturing declarations are unchanged.

@@ -1,0 +1,28 @@
+{
+  "listenPort": 18767,
+  "adapters": [
+    {
+      "id": "godox",
+      "kind": "custom",
+      "enabled": false,
+      "signals": [
+        {
+          "deviceId": "ext-godox-desk",
+          "sensorId": "le300bi",
+          "signalId": "brightness",
+          "staleMilliseconds": 30000,
+          "valueType": "number",
+          "unit": "%"
+        },
+        {
+          "deviceId": "ext-godox-desk",
+          "sensorId": "le300bi",
+          "signalId": "colorTemperature",
+          "staleMilliseconds": 30000,
+          "valueType": "number",
+          "unit": "K"
+        }
+      ]
+    }
+  ]
+}

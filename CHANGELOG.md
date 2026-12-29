@@ -1,5 +1,10 @@
 # 更新记录
 
+## Unreleased — 神牛 LE300Bi / Godox LE300Bi
+
+- [USB 蓝牙桥](docs/fcs-godox.md)支持 C3 与 S3-BOX-3。先扫描和预览光照联动，再选择是否配网、控制亮度和色温，或将回读值发布至本机 Gateway。待实机验收。
+- The optional local adapter adds scanning, explicit Mesh provisioning, lighting presets, lux-based control and readback through the existing Gateway subscription path. Hardware verification is pending.
+
 ## Unreleased — S3 桌面助手 / S3 desktop assistant
 
 - [桌面助手](docs/fcs-terminal.md)新增四种输入输出模块清单、USB 调试工具、Windows/Linux 挂载进程与可选的按住说话查询。独立和挂载模式共用固件。语音默认关闭。需配套 BOX-3 固件，待实机验收。

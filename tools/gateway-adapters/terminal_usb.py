@@ -150,7 +150,14 @@ def unique(pairs):
     return obj
 
 
-class Terminal:
+class UsbLink:
+    """Correlate FC request IDs and pin the first successful node identity."""
+    device_pattern = DEVICE
+    reply_limit = 8192
+
+    def rejected(self, reply):
+        raise SetupError("Request rejected by terminal")
+
     def __init__(self, connection, target):
         self.connection = connection
         self.device = target
@@ -164,8 +171,8 @@ class Terminal:
         deadline = time.monotonic() + 4
         frame = bytearray()
         while time.monotonic() < deadline:
-            frame.extend(self.connection.read_until(b"\n", 8193 - len(frame)))
-            check(len(frame) <= 8192, "Oversized USB reply")
+            frame.extend(self.connection.read_until(b"\n", self.reply_limit + 1 - len(frame)))
+            check(len(frame) <= self.reply_limit, "Oversized USB reply")
             if not frame.endswith(b"\n"):
                 continue
             line = frame.strip()
@@ -176,13 +183,16 @@ class Terminal:
             if reply.get("requestId") != request_id:
                 continue
             device = reply.get("deviceId")
-            check(reply.get("protocol") == "fcs-node/2" and matches(device, DEVICE)
+            check(reply.get("protocol") == "fcs-node/2" and matches(device, self.device_pattern)
                   and (self.device is None or self.device == device), "Wrong protocol or device ID")
             self.device = device
-            check(reply.get("ok") is True, "Request rejected by terminal")
+            if reply.get("ok") is not True:
+                self.rejected(reply)
             return reply
         raise SetupError("No matching USB reply, check status before retrying")
 
+
+class Terminal(UsbLink):
     def identify(self, action):
         operations = self.request("operations.list")["operations"]
         needed = {"node.info", "operations.list", "terminal.info"}
