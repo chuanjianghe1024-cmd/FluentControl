@@ -10,7 +10,15 @@
       "gatewayId": "nas",
       "endpoint": "opc.tcp://localhost:4840/fcs",
       "signals": [
-        { "deviceId": "c3-example", "sensorId": "ambient-01", "signalId": "illuminance", "valueType": "number", "unit": "lx" }
+        {
+          "deviceId": "c3-bh1750-0123456789ab",
+          "sensorId": "ambient-01",
+          "signalId": "illuminance",
+          "valueType": "number",
+          "unit": "lx",
+          "ownershipId": "11111111111111111111111111111111",
+          "readerId": "22222222222222222222222222222222"
+        }
       ]
     }
   ]

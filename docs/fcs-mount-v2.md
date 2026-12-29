@@ -98,10 +98,20 @@
 }
 ```
 
-3. 在具备物理 USB 能力的 Windows 子端，可按需给 A 的 `actions` 增加下列项。使用实际设备 ID。子端 `gateway` 设为 `{"pipe":true}`，令牌路径也替换为本机私有路径。
+3. 在具备物理 USB 能力的 Windows 子端，可按需给 A 的 `actions` 增加下列项。按[设备归属与授权](fcs-ownership.md)把设备 ID 和两个占位标识替换为子端持有的 C3 机主授权对应值。`sampling.set` 必须独立固定 `ownershipId` 和 `readerId`。父端只选择动作别名及周期，不提交这些字段。子端需要新鲜的 `ambient-01 / illuminance`、机主控制权限和匹配的 USB 凭据。转让时同时撤销旧父控制令牌，独立的 `wol.send` 使用子端电脑配置，不随某块 C3 的归属自动撤销。子端 `gateway` 设为 `{"pipe":true}`，令牌路径也替换为本机私有路径。
 
 ```json
-{"alias":"desk_period","action":"sampling.set","deviceId":"c3-desk","periods":["5000","10000"]}
+{
+  "alias": "desk_period",
+  "action": "sampling.set",
+  "deviceId": "c3-bh1750-0123456789ab",
+  "ownershipId": "11111111111111111111111111111111",
+  "readerId": "22222222222222222222222222222222",
+  "periods": [
+    "5000",
+    "10000"
+  ]
+}
 ```
 
 4. A 和 B 分别在 `collect.json` 对应的 `mounts[].source` 内加入 `controlTokenFile`，填本机该父专属控制令牌的路径。`url` 仍以 `/mount` 结尾。采集进程只在该父适配器授权有效时单独发送心跳。若使用反向代理，单独为 `/mount/control` 配置同等或更严格的认证，保留 `/mount` 原有防护。无须公开管理 RPC 或设备网页。

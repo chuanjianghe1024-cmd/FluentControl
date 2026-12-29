@@ -1,5 +1,12 @@
 # 更新记录
 
+## Unreleased — C3 归属与二手交接 / C3 ownership and resale
+
+- 新增[离线 USB 认领与交接](docs/fcs-ownership.md)。新固件关闭匿名读数，检测到 Wi-Fi 断开或重连时清除板上采样缓存。交接时确认清空板上用户数据，再重新认领。硬件编号不变，旧授权无法读取新数据。
+- [Gateway](docs/fcs-gateway.md) 区分实时读取、保存、上传和控制权限。FC 原订阅须取消后重新勾选。C3 脚本、挂载、OPC UA 和 ROS 2 导出须重新核对归属及读者。旧主机和云端已有记录由原用户另行管理。需要配套开发版固件，待实机验证。
+- Added [offline USB claiming and transfer](docs/fcs-ownership.md). Matching firmware closes anonymous reading access and clears cached readings on detected Wi-Fi disconnects and reconnects. Confirm a wipe before resale and claim again. The board retains its hardware ID while old grants lose access to new readings.
+- [Gateway](docs/fcs-gateway.md) separates live access, storage, upload and control. Reselect existing FC subscriptions and rebind C3 scripts, mounts, OPC UA and ROS 2 exports. Existing host and cloud copies stay with their original user. Matching preview firmware and physical validation are required.
+
 ## Unreleased — 离线历史 / Offline history
 
 - [离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。
@@ -24,7 +31,7 @@
 
 - [挂载控制](docs/fcs-mount-v2.md)新增独立令牌、候选排序、暂停、15 秒租约和动作回执。Opt-in direct parent control adds ordered failover, pause and durable receipts for preset WoL and Windows USB sampling.
 - Windows/Linux 管理页可选中网关查看主进程占用和订阅，支持搜索、位置分组及本机标签。FC 继续订阅所选信号。See [Gateway and device tree](docs/fcs-gateway-tree.md) for process metrics, search, location groups and local labels.
-- 支持按需读取兼容 C3 的健康快照，配套固件可在可信局域网独立显示光照。Read compatible C3 health on demand or view light and diagnostics directly on a trusted LAN.
+- 已授权的 Gateway 可按需读取兼容 C3 的健康快照。Authorized Gateways can read compatible C3 health snapshots on demand.
 - 增加[独立授权的只读挂载](docs/fcs-gateway-mounts.md)，最多四层，上级不可达时下级状态未知。Read-only mounts require individual grants and support up to four levels below the root. Unreachable parents leave descendants in an unknown state.
 - [可选网站连接](docs/fcs-cloud-link.md)支持所有者配对、光照上传及逐次验证。唤醒目标由本机预设，采样修改限 Windows USB。The optional client supports owner pairing, light uploads and per-action passkey verification for a preset WoL target or Windows USB sampling.
 - 配套网站预览支持按链接向指定账号提供可撤销的只读光照分享。默认关闭，公共站点未上线，实机待验收。The companion site preview supports revocable, read-only light sharing with named accounts. Sharing is opt-in. Public deployment and hardware acceptance are pending.
@@ -66,7 +73,7 @@
 
 ## Unreleased — C3 plugins and Gateway scripts
 
-- FC 新增 C3 USB 插件安装、参数/启用、单次动作、规则、存储、回滚与安全模式管理；附 WoL 示例，实际唤醒待实机验收。
+- Windows Gateway 管理页提供 C3 USB 插件安装、参数、启用、单次动作、规则、存储、回滚与安全模式管理。附 WoL 示例，实际唤醒待实机验收。
 - Gateway/Linux host 共用有预算的 Python 语法解释器，支持创建、验证、无副作用测试、多信号判断、WoL 和用户显式配置的 HTTPS 上传；默认不执行/上传。Windows 脚本功能另需 Python 3.10+，Docker 已包含。
 - Add USB-installed trusted C3 plugins and bounded local rules, shared Gateway script validation/dry-run, explicit WoL/HTTPS actions and an HA REST example. See [limits and setup](docs/fcs-plugin-contract.md). No MQTT discovery or hosted cloud service is included.
 
@@ -86,13 +93,13 @@
 
 ## 未发布 / Unreleased
 
-- 新增 FCS Gateway 最小独立运行进程、本机用户专属 Named Pipe 协议、局域网设备发现/实时状态；随 FC Windows 安装包默认捆绑，FCS 页面显示已添加/新发现设备、在线 lux、USB 配网与热点配网引导，插件/规则/事件页明确标为待实现。
-- FC 支持新版 C3 的公开只读 LAN 光照接口，保留已保存的签名订阅兼容；断线设备仍在列表显示，不再将旧值冒充实时数值。BLE 直接 Wi-Fi 配网尚未完成。
-- Add a minimal standalone FCS Gateway process, per-user named-pipe discovery/status API, bundled Windows payload, an FC device panel and public LAN sensor read support. BLE Wi-Fi provisioning and the plugin/rule runtime remain planned.
+- 新增可独立运行的 FCS Gateway 进程、本机用户专属 Named Pipe 以及局域网设备发现。Windows 预览随 FC 捆绑，USB 管理移至 Gateway 管理页。
+- C3 光照改由 Gateway 授权读取，断线后不把旧值显示为实时读数。BLE 直接 Wi-Fi 配网尚未完成。
+- Bundle the standalone Gateway process in the Windows preview. It handles discovery, authorized C3 reads and USB management. FC subscribes through the same-user pipe and stops showing stale values as live. BLE Wi-Fi setup remains pending.
 
-- 新增 FCS 平台架构规划，记录多传感器对象模型、Gateway、插件/规则/事件、USB 代码安装、恢复策略及网站插件社区边界；本次仅更新文档，尚未实现通用 Gateway 或插件运行时。
+- 新增 FCS 平台架构规划，记录多传感器对象模型、Gateway、插件/规则/事件、USB 代码安装、恢复策略及网站插件社区边界；各功能的当前实现以上述未发布条目为准。
 - 当前分支许可调整为 PolyForm Noncommercial 1.0.0，保留历史 MIT 许可文本并明确既有授权不追溯撤销；FCW 网站仓库保持独立私有。
-- Add the FCS platform architecture plan for multi-sensor models, gateway, plugins/rules/events, USB-only device code installation, recovery and the plugin community. Documentation only; the general gateway and plugin runtime are not implemented.
+- Add the FCS platform architecture plan for multi-sensor models, gateway, plugins/rules/events, USB-only device code installation, recovery and the plugin community. See the preview entries above for implementation status.
 - Adopt PolyForm Noncommercial 1.0.0 for the current branch, preserve the historical MIT license text, and clarify that prior grants are not retroactively revoked. The separate FCW website repository remains private.
 
 - 桌面组件在整体和单独模式下均显示受 HDR 影响的屏幕及调节限制，增加与主界面同步的自动调节开关；沿用已配置的规则和目标屏幕。

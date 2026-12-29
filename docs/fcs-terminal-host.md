@@ -48,7 +48,17 @@ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 \
 
 ## 3. 配置并启动
 
-1. 复制 [主机策略](../deploy/adapters/terminal-host.example.json) 为 `$FCS_DATA/private/terminal-host.json`。用 S3 的 ID 替换 `gw-333…`，修改 `listen.address` 为主机实际局域网 IP。按上表选择信号，若保留走廊光照，替换 `c3-REPLACE`，确认本机能订阅该信号。把 `enabled` 改为 `true`。
+1. 复制 [主机策略](../deploy/adapters/terminal-host.example.json) 为 `$FCS_DATA/private/terminal-host.json`。用 S3 的 ID 替换 `gw-333…`，修改 `listen.address` 为主机实际局域网 IP。按上表选择信号，若保留走廊光照，按[设备归属与授权](fcs-ownership.md)把通用模板中的 `exports[]` 对应项替换成下面的真实 C3 映射。设备 ID、全 1 和全 2 为占位值，分别换成上级 Gateway 本机获准的 `deviceId`、`ownershipId`、`readerId`。订阅读数须有存储和上传权限，身份不符时该路不会发给 S3。把 `enabled` 改为 `true`。
+
+   ```json
+   {
+     "alias": "hall", "deviceId": "c3-bh1750-0123456789ab",
+     "sensorId": "ambient-01", "signalId": "illuminance",
+     "ownershipId": "11111111111111111111111111111111",
+     "readerId": "22222222222222222222222222222222"
+   }
+   ```
+
 2. 将 [授权示例](../deploy/adapters/terminal-grant.example.json) 的 `terminal` 条目合入 `$FCS_DATA/adapters.json` 的 `adapters` 数组，保留已有授权及端口。首次使用可直接复制该文件。确认范围后只启用所需授权，重启 Gateway，让它生成 `adapter-tokens/terminal.token`。
 3. 复制 [采集策略](../deploy/adapters/terminal-collect.example.json) 为 `$FCS_DATA/private/terminal-collect.json`。将 `gatewayId` 改为 S3 的 ID，`parentId` 改为上级 `gateway.id` 的内容。核对 `endpoint.port` 与 `listenPort` 一致，`source` 指向本机 `mount` 的端口和令牌。每个 `inputs` 条目的别名应与主机接收的别名或选中的状态对应，其余字段须与本机授权逐项匹配。增删信号时同步调整三份配置。
 4. 分别在两个终端运行以下命令。已有 [挂载采集器](fcs-gateway-mounts.md) 时，将新条目合并到原来的 `mounts`，沿用原配置路径重启。一个数据目录只运行一个 `collect`。每块 S3 分配独立的主机进程、端口、授权 ID、虚拟设备 ID 和令牌。

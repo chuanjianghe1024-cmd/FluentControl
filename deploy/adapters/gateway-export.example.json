@@ -10,10 +10,12 @@
       "tokenFile": "/var/lib/fcs-gateway/private/workshop-share.token",
       "signals": [
         {
-          "deviceId": "c3-bh1750-REPLACE",
+          "deviceId": "c3-bh1750-0123456789ab",
           "sensorId": "ambient-01",
           "signalId": "illuminance",
-          "alias": "workshop_lux"
+          "alias": "workshop_lux",
+          "ownershipId": "11111111111111111111111111111111",
+          "readerId": "22222222222222222222222222222222"
         }
       ]
     }

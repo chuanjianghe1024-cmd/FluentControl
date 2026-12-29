@@ -77,7 +77,7 @@ FluentControl 是一款面向 Windows 的 **DDC/CI 显示器亮度与多屏控�
 
 当前外壳面向 **ESP32-C3 SuperMini + BH1750/GY-302** 模块组合。L7 实物配合与胶接仍待验证，验证/生产摆盘目前是方案，不能当作已验证的量产工程。
 
-[查看模型](https://github.com/chuanjianghe1024-cmd/fc-sensor-models) · [打印文件与摆盘](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/tree/main/fc-enclosure/print) · [装配说明](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/blob/main/fc-enclosure/ASSEMBLY.md) · [设备接入](docs/device-signals.md)
+[查看模型](https://github.com/chuanjianghe1024-cmd/fc-sensor-models) · [打印文件与摆盘](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/tree/main/fc-enclosure/print) · [装配说明](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/blob/main/fc-enclosure/ASSEMBLY.md) · [C3 认领与接入](docs/fcs-ownership.md)
 
 ### 自制传感器：FC · FCM · FCSD
 
@@ -85,7 +85,7 @@ FluentControl 是一款面向 Windows 的 **DDC/CI 显示器亮度与多屏控�
 
 | 入口 | 下载内容 | 用途 |
 | --- | --- | --- |
-| [FC · FluentControl](https://github.com/chuanjianghe1024-cmd/FluentControl/releases) | Windows 桌面端 Setup / MSI | 查看光照、配置设备与显示器自动调节 |
+| [FC · FluentControl](https://github.com/chuanjianghe1024-cmd/FluentControl/releases) | Windows 桌面端 Setup / MSI | 订阅光照、配置显示器自动调节 |
 | [FCM · 硬件模型](https://github.com/chuanjianghe1024-cmd/fc-sensor-models) | 模型项目内的 STL / STEP / 3MF、装配说明 | 打印外壳、试装与组装 |
 | [FCSD · FCS Drivers](https://github.com/chuanjianghe1024-cmd/FCS-Drivers/releases) | 对应产品的固件、恢复包，以及按需使用的 Gateway | 安装设备程序、接入和恢复 |
 
@@ -95,10 +95,12 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 2. **焊接与初检**：依照该硬件项目已经核实的公开接线/装配说明操作，检查供电、焊点、短路和绝缘。接线说明随硬件资料维护，Release 不重复列接线表；缺少已核实说明时不要猜 GPIO。
 3. **安装固件**：从 FCSD Release 的 Assets 获取完整包，核对校验文件，按随包说明首次安装并验证设备身份。若该版本要求 Thonny / MicroPython，使用它指定的板型、基础固件和版本；不要把任意 ESP32-C3 当作已确认的 FCS 设备执行恢复。
 4. **打印与装配**：从 FCM 模型目录的 `print/` 取文件，先试打一套并干装，检查 USB、感光孔和焊线空间；先验证读数，再最终固定。通用 3MF 不等于已配置的生产摆盘。
-5. **接入 FC**：安装发行说明列为兼容的 FC 版本，连接设备并选择光照来源。Gateway 仅在接入路径需要且未提供兼容版本时单独下载；FC 安装包若已包含兼容 Gateway，就无需重复安装。独立使用或其他平台以 FCSD 实际提供的附件和说明为准。
+5. **接入 FC**。使用匹配的开发版时，按[USB 认领指南](docs/fcs-ownership.md)确认板子归属，在 Windows Gateway 管理设备和 Wi-Fi，再回到 FC 自动调节页勾选光照信号。FC 已捆绑兼容 Gateway 时无需再次安装。
 6. **验证后启用**：先保持自动调节关闭，确认设备身份、光照读数随遮挡/照明变化、断开后显示离线、重连后恢复；再确认显示器可手动调光，显式开启自动亮度并检查上下限、HDR 限制和手动接管。记录 FC、固件、Gateway（如用）、模型版本及测试结果。
 
 **当前状态：FCSD 尚无已发布附件，因此上述完整下载自制流程尚未开放。** FC 的已发布版本、开发分支功能和未来固件包不能视为同一套已验证组合；公开的完整接线/首次安装资料、首个固件及按需 Gateway 包、实机联调仍需补齐。L7 外壳实物配合及生产摆盘也仍待验证。下载 GitHub 自动生成的 Source code ZIP 不能代替固件包。
+
+**二手 C3 与借用网关**　配套预览固件在检测到 Wi-Fi 断开或重连时清掉板上读数，保留原归属。接手旧板请先离线[清空并重新认领](docs/fcs-ownership.md)，再接自己的 Wi-Fi。借用网关可单独授予实时只读权限。原主机和云端的历史由原用户另行管理。
 
 [离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。
 
@@ -106,7 +108,7 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 
 **S3 桌面助手开发预览**　[ESP32-S3-BOX-3 配置与验证](docs/fcs-terminal.md)涵盖屏幕、触控、麦克风和扬声器。S3 可独立读取 C3，也能挂载到上级 Gateway、回显指定读数并通过可选的本地语音服务提问。FC 沿用勾选订阅。
 
-**C3 通用固件开发预览**　[模块规范与接线示例](docs/fcs-hardware-modules.md)覆盖 BH1750、SHT40、干接点与 PIR。配套 Windows Gateway 可通过 USB 安装清单、试读和设置采样。尚未发布，待实机验证。
+**C3 通用固件开发预览**　[模块规范与接线示例](docs/fcs-hardware-modules.md)覆盖 BH1750、SHT40、干接点与 PIR。完成认领后，所有者可在 Windows Gateway 通过 USB 安装清单、试读和设置采样。尚未发布，待实机验证。
 
 ### 后续方向
 
@@ -200,7 +202,7 @@ Available monitor controls depend on the model, firmware, connection and active 
 
 The current enclosure targets **ESP32-C3 SuperMini + BH1750/GY-302** modules. L7 physical fit and bonding remain unverified; validation/production plate folders currently contain plans, not qualified production projects.
 
-[Models](https://github.com/chuanjianghe1024-cmd/fc-sensor-models) · [Print files and plate plans](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/tree/main/fc-enclosure/print) · [Assembly guide](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/blob/main/fc-enclosure/ASSEMBLY.md) · [Device integration](docs/device-signals.md)
+[Models](https://github.com/chuanjianghe1024-cmd/fc-sensor-models) · [Print files and plate plans](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/tree/main/fc-enclosure/print) · [Assembly guide](https://github.com/chuanjianghe1024-cmd/fc-sensor-models/blob/main/fc-enclosure/ASSEMBLY.md) · [C3 ownership and setup](docs/fcs-ownership.md)
 
 ### Build your own sensor: FC · FCM · FCSD
 
@@ -208,7 +210,7 @@ The DIY workflow uses three public entry points; access to the private developme
 
 | Entry | Downloads | Purpose |
 | --- | --- | --- |
-| [FC · FluentControl](https://github.com/chuanjianghe1024-cmd/FluentControl/releases) | Windows desktop Setup / MSI | View light readings, configure devices and automate monitor controls |
+| [FC · FluentControl](https://github.com/chuanjianghe1024-cmd/FluentControl/releases) | Windows desktop Setup / MSI | Subscribe to light readings and automate monitor controls |
 | [FCM · Hardware models](https://github.com/chuanjianghe1024-cmd/fc-sensor-models) | Project STL / STEP / 3MF files and assembly guides | Print, trial-fit and assemble the enclosure |
 | [FCSD · FCS Drivers](https://github.com/chuanjianghe1024-cmd/FCS-Drivers/releases) | Product firmware, recovery packages and Gateway when needed | Install device software, connect and recover devices |
 
@@ -218,10 +220,12 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 2. **Solder and inspect**: follow verified public wiring/assembly instructions for that hardware project; check power, joints, shorts and insulation. Wiring belongs in hardware documentation and is not repeated in Release tables. Do not guess GPIO assignments when verified instructions are missing.
 3. **Install firmware**: download the complete package from FCSD Release Assets, verify its checksums and follow its first-install instructions, including device identity verification. If it requires Thonny / MicroPython, use the specified board, base firmware and version. Do not run FCS recovery on an arbitrary ESP32-C3.
 4. **Print and assemble**: use the FCM project's `print/` files. Trial-print one set and dry-fit it, checking USB access, the light aperture and wire clearance. Verify readings before final bonding. Generic 3MF files are not configured production plates.
-5. **Connect to FC**: install a compatible FC version identified in the release notes, connect the device and select its light source. Download Gateway separately only when your connection path requires it and a compatible copy is not already provided. An FC installer that bundles a compatible Gateway needs no duplicate installation. Standalone or other-platform use depends on actual FCSD assets and instructions.
+5. **Connect to FC**. With matching preview builds, [claim the board over USB](docs/fcs-ownership.md), configure devices and Wi-Fi in Windows Gateway, then select a light signal in FC's automatic adjustment page. A compatible bundled Gateway needs no separate installation.
 6. **Validate, then enable**: leave automation off initially. Verify device identity, readings that respond to light/shade, offline status after disconnect and recovery after reconnect. Confirm manual monitor brightness control before explicitly enabling automation; check limits, HDR restrictions and manual override. Record the FC, firmware, Gateway (if used) and model versions with test results.
 
 **Current status: FCSD has no published assets, so the complete download-and-build workflow is not available yet.** Released FC versions, development-branch features and future firmware packages are not a single validated combination. Complete public wiring/first-install instructions, initial firmware and any required Gateway packages, and physical end-to-end validation remain pending. L7 physical fit and production plates also need validation. GitHub's generated Source code ZIP is not a firmware package.
+
+**Used C3 boards and borrowed Gateways**　The matching preview firmware clears readings on detected Wi-Fi disconnects or reconnects while preserving ownership. [Wipe and reclaim a used board offline](docs/fcs-ownership.md) before connecting it to your network. Give a borrowed Gateway its own live-only grant. Existing host and cloud history stays with the original user.
 
 [Offline history and optional sync](docs/fcs-history.md) adds C3 observation time, a local Windows, Linux or NAS journal and individual direct upload grants for phones and S3. Uploads are off by default. The site has not been deployed.
 
@@ -229,7 +233,7 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 
 **S3 desktop assistant preview**　The [BOX-3 guide](docs/fcs-terminal.md) covers display, touch, microphone and speaker modules. Run a standalone Gateway with local C3 readings or attach it to a parent for two-way telemetry and optional voice queries. FC keeps its existing subscriptions.
 
-**C3 firmware preview**　The [module guide](docs/fcs-hardware-modules.md) covers BH1750, SHT40, dry contacts and PIR. Matching Windows Gateway builds can install bindings, test readings and set sampling via USB. Unreleased, physical acceptance pending.
+**C3 firmware preview**　The [module guide](docs/fcs-hardware-modules.md) covers BH1750, SHT40, dry contacts and PIR. After claiming the board, the owner can install bindings, test readings and set sampling via USB in Windows Gateway. Unreleased, physical acceptance pending.
 
 ### Roadmap
 
@@ -263,27 +267,29 @@ The current license is [PolyForm Noncommercial 1.0.0](LICENSE). It permits nonco
 
 ### Device integration v0.3.140 / 设备接入 v0.3.140
 
-USB 设备管理、C3 配网参考固件与签名局域网光照订阅的范围、安装方法和未完成项见 [设备信号规范](docs/device-signals.md)。这些改动随 v0.3.140 发布；旧 v0.3.135 不包含。
+USB 设备管理、C3 配网参考固件与签名局域网光照订阅的范围、安装方法和未完成项见 [设备信号规范](docs/device-signals.md)。本节仅适用于 v0.3.140。当前 C3 开发版使用[USB 认领流程](docs/fcs-ownership.md)。
 
-See the [device signals guide](docs/device-signals.md) for USB management, C3 provisioning reference firmware, signed LAN subscriptions and limitations. These additions ship in v0.3.140 and are not part of v0.3.135.
+See the [device signals guide](docs/device-signals.md) for USB management, C3 provisioning reference firmware, signed LAN subscriptions and limitations. These instructions apply to v0.3.140. The C3 preview uses [USB ownership setup](docs/fcs-ownership.md).
 
 
 ### 可选常驻网关 / Optional always-on Gateway
 
-FC 默认使用自带的本机 Gateway，无需其他设备或 Docker。NAS / 树莓派上的 Linux 网关可选；[部署与功能边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。
+开发版 FC 默认使用自带的本机 Gateway，无需其他设备或 Docker。NAS / 树莓派上的 Linux 网关可选；[部署与功能边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。
 
-FC defaults to its bundled local Gateway. An optional Linux/Docker Gateway can collect continuously on a compatible NAS or Raspberry Pi. This is development work pending release and physical acceptance; see the deployment guide above.
+The FC preview defaults to its bundled local Gateway. An optional Linux/Docker Gateway can collect continuously on a compatible NAS or Raspberry Pi. This is development work pending release and physical acceptance; see the deployment guide above.
 
 ### C3 插件与 Gateway 脚本 / C3 plugins and Gateway scripts
 
-开发版增加 FC 内的 USB 插件管理、C3 本地 WoL 规则，以及 Gateway 复杂脚本创建/验证/干运行。安装后默认禁用，实际唤醒须测试；Windows 脚本功能需 Python 3.10+。Development builds add USB plugin management, local C3 WoL rules, and Gateway script creation/validation/dry-run; hardware acceptance is pending. [操作与限制 / Setup and limits](docs/fcs-plugin-contract.md).
+在 [Windows Gateway 管理页](docs/fcs-gateway.md)用所有者凭据管理 C3 USB 插件和本地 WoL 规则。用 Gateway 命令行创建、验证或试运行脚本。C3 输入须绑定当前归属和读者，实际唤醒待实机验证。Windows 脚本需 Python 3.10+。
+
+Use the [Windows Gateway manager](docs/fcs-gateway.md) with owner credentials to manage C3 USB plugins and local WoL rules. The Gateway CLI creates, validates and dry-runs scripts. Bind each C3 input to its current owner and reader. Windows scripts need Python 3.10+. Physical wake-up testing is pending. [操作与限制 / Setup and limits](docs/fcs-plugin-contract.md).
 
 
 ## OPC UA 开发预览 / OPC UA preview
 
-已加入可选独立适配器：只读目录、类型化信号订阅、证书信任与一级 Gateway 挂载；C3 协议不变，不自动共享或上传云。尚未捆绑到 FC 安装包，配置、启动及验收范围见 [OPC UA 指南](docs/fcs-opcua.md)。
+可选 [OPC UA 适配器](docs/fcs-opcua.md)支持只读目录、类型化订阅、证书信任和一级 Gateway 挂载。C3 导出与挂载须绑定归属和读者，并允许保存和上传。适配器未捆绑进 FC，云同步另行配置。
 
-An optional sidecar adds read-only browsing, typed subscriptions, certificate trust and one-hop Gateway mounts. C3 remains unchanged; exports are explicit and cloud upload stays independent. This preview is not bundled in FC installers; see the guide for setup and validation limits.
+The optional [OPC UA adapter](docs/fcs-opcua.md) supports read-only browsing, typed subscriptions, certificate trust and one-hop mounts. C3 exports and mounts require pinned owner and reader IDs with storage and upload permission. Install separately from FC and configure cloud sync independently.
 
 
 ### Gateway 有线与 ROS 2 预览 / Wired and ROS 2 preview
@@ -292,9 +298,9 @@ An optional sidecar adds read-only browsing, typed subscriptions, certificate tr
 
 This preview shares acquisition, timestamps and quality across FC, scripts, ROS exports and OPC UA, with separate protocol adapters. See the shared subscription guide for Ethernet ROS 2 setup and pending physical acceptance.
 
-Gateway 开发分支新增只读 SocketCAN、ROS 2 指定话题接入和选定 FCS 信号的 ROS 遥测输出；外部设备共用设备/传感器/信号目录。FC 继续仅订阅，C3 协议不变。配置默认禁用，当前不是已发布安装包；CAN 硬件、报文资料、授权与配置见 [接入指南](docs/fcs-adapters.md)。不提供车辆/机器人控制或通用总线解锁。
+Gateway 开发分支新增只读 SocketCAN、ROS 2 指定话题接入和选定 FCS 信号的 ROS 遥测输出；外部设备共用设备/传感器/信号目录。FC 继续仅订阅，C3 导出须单独授权。配置默认禁用，当前不是已发布安装包；CAN 硬件、报文资料、授权与配置见 [接入指南](docs/fcs-adapters.md)。不提供车辆/机器人控制或通用总线解锁。
 
-The Gateway development preview adds read-only SocketCAN and explicit ROS 2 topic imports, plus selected FCS telemetry exports. External resources share the device/sensor/signal catalog. FC remains a subscriber; C3 stays unchanged. Disabled by default, not yet a released installer. See the guide for hardware, message definitions, authorization and setup; no vehicle/robot control or universal bus unlocking is provided.
+The Gateway development preview adds read-only SocketCAN and explicit ROS 2 topic imports, plus selected FCS telemetry exports. External resources share the device/sensor/signal catalog. FC subscribes to the selected signals. C3 exports require separate authorization. Disabled by default, not yet a released installer. See the guide for hardware, message definitions, authorization and setup; no vehicle/robot control or universal bus unlocking is provided.
 
 
 ### C3 无线接入桥开发预览 / C3 wireless bridge preview
@@ -307,8 +313,8 @@ An optional C3 bridge imports paired ESP-NOW nodes and selected BTHome v2 broadc
 
 [父网关控制预览](docs/fcs-mount-v2.md)支持多个订阅方和一个可操作的直接父网关。本机保留操作权，可在管理页排序、暂停。动作须逐项授权。
 
-开发版可在 Windows / Linux 的[网关管理页](docs/fcs-gateway-tree.md)查看主机占用，按接入关系或位置找设备。单块兼容 C3 可在可信局域网独立显示光照和健康状态。FC 继续勾选信号。[跨网关只读挂载](docs/fcs-gateway-mounts.md)和[网站配对](docs/fcs-cloud-link.md)均需单独授权和常驻进程。向其他账号分享光照不会授予控制权。网站功能尚未上线，实机验证待完成。
+开发版可在 Windows / Linux 的[网关管理页](docs/fcs-gateway-tree.md)查看主机占用，按接入关系或位置找设备。C3 读数需要授权，FC 只订阅选中的信号。[跨网关只读挂载](docs/fcs-gateway-mounts.md)和[网站配对](docs/fcs-cloud-link.md)均需单独授权和常驻进程。向其他账号分享光照不会授予控制权。网站功能尚未上线，实机验证待完成。
 
 [Parent control preview](docs/fcs-mount-v2.md) allows multiple readers and one explicitly authorized direct parent. Local control stays available. Reorder candidates or pause parent control in the manager.
 
-The [Windows/Linux Gateway manager](docs/fcs-gateway-tree.md) shows process usage and groups devices by connection or location. A compatible C3 can display light and health on a trusted LAN by itself. FC subscribes to selected signals. [Read-only mounts](docs/fcs-gateway-mounts.md) and [website pairing](docs/fcs-cloud-link.md) require separate permissions and running host processes. Sharing light readings grants no control. This preview is pending hardware validation and website deployment.
+The [Windows/Linux Gateway manager](docs/fcs-gateway-tree.md) shows process usage and groups devices by connection or location. C3 readings require authorization. FC subscribes to the selected signals. [Read-only mounts](docs/fcs-gateway-mounts.md) and [website pairing](docs/fcs-cloud-link.md) need separate grants and a running client. Sharing light data gives no control rights. The site has not been deployed. Hardware testing is pending.

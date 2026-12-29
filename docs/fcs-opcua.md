@@ -6,7 +6,7 @@ OPC UA 适配器是按需运行的独立 .NET 10 进程，源码暂放在 FC 仓
 
 - 配置明确选择需要导出的信号；不自动共享全部设备。启动/退出适配器不更改设备、FC 订阅或云配置。
 - `Objects/FCS/本系统/Gateway/Device/Sensor/Signal` 目录，OPC UA Browse、Read、MonitoredItem/Subscription。支持 number→Double、integer→Int64、boolean→Boolean、string→String；复杂 object/array 明确拒绝，暂不隐式转成字符串。
-- 稳定命名空间 URI `urn:fluentcontrol:fcs:opcua:1`；Signal 的字符串 NodeId 为 `fcs/{systemId}/{gatewayId}/{deviceId}/{sensorId}/{signalId}`。客户端应解析命名空间 URI，不能固定依赖 `ns=2`。系统/Gateway ID 由部署者持久配置，移动位置不要更改 ID。
+- 稳定命名空间 URI `urn:fluentcontrol:fcs:opcua:1`；Signal 的字符串 NodeId 以 `fcs/{systemId}/{gatewayId}/{deviceId}/{sensorId}/{signalId}` 开头，真实 C3 还会追加 `/scope/{ownershipId}/{readerId}`。客户端应解析命名空间 URI，不能固定依赖 `ns=2`。系统/Gateway ID 由部署者持久配置，移动位置不要更改 ID。
 - `OriginSystem`、`OriginGateway`、`Unit`、`ValueType`、`ExportKind`、`TimestampBasis` 只读元数据。只暴露配置选择的信号；没有恢复、插件安装、脚本执行或设备写入 Method。
 - 两个 Gateway 可建立加密的 OPC UA 订阅，将对方明确选择的本地资源挂到 `Mounted systems`。原始资源 NodeId、类型、单位、时间与质量保留，不能把挂载信号伪装成本机设备。
 - 首版仅一级挂载，不接受对方的 `ExportKind=mounted`，不自动递归发现或二次共享；自挂载、重复资源和重复系统均拒绝。任意深度树、网状路由、地图展示、动态授权委托是后续工作。
@@ -26,6 +26,8 @@ dotnet publish src/FluentControl.FcsOpcUa -c Release -r linux-x64 --self-contain
 ./opcua-out/FluentControl.FcsOpcUa --init opcua.json
 ./opcua-out/FluentControl.FcsOpcUa --config opcua.json
 ```
+
+按[设备归属与授权](fcs-ownership.md)给源 Gateway 授权。真实 C3 在源端 `signals[]` 和聚合端 `mounts[].signals[]` 使用相同的设备、归属和读取者 ID，示例全 1 和全 2 须替换为源端授权中的两个 32 位小写十六进制标识。上级仅需这两个标识，无需获取源端的授权文件或密钥。源读数要同时具备存储和上传权限。更换归属或读取者时 NodeId 改变，旧监控项不能自动跟随。其他设备请删除这两个附加字段。
 
 `--init` 仅生成应用证书，不监听、不采集。`--config` 启动，Ctrl+C 停止。修改导出、移除信号或撤销证书信任后重启适配器，使旧会话关闭；不自动在线热更新配置。
 
@@ -47,6 +49,7 @@ dotnet publish src/FluentControl.FcsOpcUa -c Release -r linux-x64 --self-contain
 C3 的 uptime 不是 UTC。UA `SourceTimestamp` 表示**源 Gateway 接收时间**，由 `TimestampBasis=origin-gateway-receipt` 明确说明。级联保持这个时间，不能以中转时间刷新旧数据的年龄。客户端可查看质量和 SourceTimestamp；跨主机应同步系统时钟。
 
 - 初始未收到数据：`BadWaitingForInitialData`。
+- 真实 C3 授权标识不匹配或禁止导出时返回 `BadUserAccessDenied`。
 - 无驱动/无效读数：`BadSensorFailure`。
 - Gateway 不可达：`BadNotConnected`；过期、fresh=false、长时间相同 sequence/uptime：`BadNoCommunication`。
 - 身份/类型/单位或响应结构不匹配：`BadDecodingError`。旧数值可能保留供诊断，**Bad 质量时不得作为当前值驱动自动化**。
@@ -78,6 +81,6 @@ This optional .NET 10 sidecar exports an explicit signal allowlist from the exis
 
 Only Basic256Sha256 SignAndEncrypt is enabled. Trusted applications receive read-only access to all configured exports; no per-user ACL, device writes, executable methods, recovery, implicit cloud upload or automatic trust. Protect PKI private keys and limit network access. Endpoint hostnames are not a firewall. Restart after configuration/trust changes to terminate old sessions.
 
-The namespace URI is `urn:fluentcontrol:fcs:opcua:1`; stable resource IDs include origin system/Gateway/device/sensor/signal. Browse, typed reads and real UA subscriptions are implemented. The adapter uses the shared Gateway subscription API in batches of up to 16 signals with one-second cursor long polls; FC, scripts and ROS exports share source acquisition and freshness. Use matching preview Gateway/client versions. `SourceTimestamp` is origin Gateway receipt time, never fabricated C3 UTC; mounts preserve it. Bad quality must not drive automation. Watchdogs invalidate stale samples, and connections retry without issuing device actions.
+The namespace URI is `urn:fluentcontrol:fcs:opcua:1`; stable resource IDs include origin system/Gateway/device/sensor/signal. For a physical C3, both the origin and the mount pin the same ownership and reader IDs. Its NodeId ends in `/scope/{ownershipId}/{readerId}` and changes on transfer. Browse, typed reads and real UA subscriptions are implemented. The adapter uses the shared Gateway subscription API in batches of up to 16 signals with one-second cursor long polls; FC, scripts and ROS exports share source acquisition and freshness. Use matching preview Gateway/client versions. `SourceTimestamp` is origin Gateway receipt time, never fabricated C3 UTC; mounts preserve it. Bad quality must not drive automation. Watchdogs invalidate stale samples, and connections retry without issuing device actions.
 
 One-hop, explicitly selected mounts appear below Mounted systems. Imported resources cannot be recursively re-exported. Arbitrary-depth federation, geographic maps, service catalogs, historical UA access, complex value types and manager UI integration remain outside this preview. FC packaging and stable releases are unchanged. Linux x64 automated tests are separate from Windows USB, C3 hardware, NAS/ARM64 and third-party client acceptance. The OPC Foundation SDK retains its MIT license.

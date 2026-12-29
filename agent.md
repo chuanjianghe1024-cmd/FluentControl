@@ -1,5 +1,14 @@
 # FluentControl 项目结构、开发规范与计划
 
+## C3 归属隔离（2026-12-29，未发布）
+
+以[认领与交接指南](docs/fcs-ownership.md)和[Gateway 说明](docs/fcs-gateway.md)为准。旧版本的 USB 免绑定、直接打开板上网页、FC 配网向导和匿名获取光照均不适用于当前 C3 预览。
+
+- `tools/gateway-adapters/ownership_usb.py` 在明确选定的 USB 端口查询、认领、签发或撤销读者及确认清空。设备发现不能触发认领、重置或恢复。硬件编号、制造标记、归属 ID 与读者凭据分开处理。Wi-Fi 重连清板上缓存，转手须另行清空并重新认领。清空不影响旧主机数据库或已上传记录。
+- Windows 与 Linux 复用 `FcsAccess.cs` 和 `FcsSubscriptions.cs`。物理 C3 使用 `access/<deviceId>.json`，必须校验设备回复中的归属、读者及权限。禁止认证失败后降级匿名读取。`storageAllowed` 允许持有所有者凭据或获准上传的读者落盘，`uploadAllowed` 控制导出，`controlAllowed` 仅属于所有者。旧订阅、历史、脚本、导出与共享不得仅按硬件编号继承。
+- 跨进程控制物理 C3 时，`node.request` 同时传 `expectedOwnershipId` 和 `expectedReaderId`。Windows 在 USB 队列内及签名前再次核对，Linux 节点仍只读。OPC UA 的 C3 本地与挂载信号均按 `ownershipId`、`readerId` 绑定，NodeId 追加 `/scope/{ownershipId}/{readerId}`。脚本输入须显式绑定，WoL 要求控制权，HTTPS 要求上传许可。
+- 维护检查包括 `dotnet run --project src/FluentControl.FcsHost -- --self-test`、`tests/FluentControl.FcsSubscriptions.Tests`、`tests/FluentControl.FcsOpcUa.Tests`、`python -m unittest discover -s tests/fcs-adapters -v` 及 Windows 构建。实机另验断网重连、读者撤销、离线转手、同 ID 更换归属后拒绝旧凭据和历史、USB 操作中途换授权。未部署网站。
+
 ## 离线历史（2026-12-29）
 
 [离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。 校时用 clock_usb.py。独立进程 history_agent.py 维护 SQLite 与可选断点补传。配套 FCW 迁移 005，S3 为单路整分钟，手机只在前台传。继续验证断网、重启、校时、三端去重与配对撤销。
@@ -292,13 +301,13 @@ dotnet build src/FluentControl/FluentControl.csproj -c Release -p:Platform=x64
 
 仓库简介、主页、Topics 的期望值在 `.github/repository-metadata.json`；分享图与可编辑源在 `docs/assets/`，操作与实际应用边界见 `docs/repository-presentation.md`。提交素材不等于 GitHub About 或 Social preview 已生效，必须读取页面核验；网站未部署前下载主页使用正式 Release 链接，当前许可为 PolyForm Noncommercial 1.0.0；历史 MIT/PolyForm 授权保留；变更许可仍需用户授权，不承诺搜索排名。
 
-### 设备信号接入实现（待新版本发布）
+### 旧版设备信号接入（v0.3.140 历史记录）
 
-`MainWindow.SensorDevices.cs` / `DeviceSignals.cs` / `DeviceKeyStore.cs` / `DeviceLinkActivation.cs` 提供 USB 权限、设备能力、配网、签名 LAN 光照和链接激活。参考固件在 `tools/light-source/device-v1/`。USB 无绑定管理；LAN 当前只读，不能从 USB 连接状态继承权限。状态机、凭据隔离、UI 与发布边界见 [设备规范](docs/device-signals.md)。BLE、热点配网、自动传输切换和实机验证未完成，不可宣传为完整无线接入。
+`MainWindow.SensorDevices.cs` / `DeviceSignals.cs` / `DeviceKeyStore.cs` / `DeviceLinkActivation.cs` 提供 USB 权限、设备能力、配网、签名 LAN 光照和链接激活。参考固件在 `tools/light-source/device-v1/`。该版本允许无绑定 USB 管理，LAN 只读。当前 C3 开发版改用 USB 认领和独立读者授权。状态机、凭据隔离、UI 与发布边界见 [设备规范](docs/device-signals.md)。BLE、热点配网、自动传输切换和实机验证未完成，不可宣传为完整无线接入。
 
-### 当前正式版 v0.3.140
+### v0.3.140 发布记录
 
-设备管理与认证局域网读取使用 Windows build #140 / `768fd670aab805833da8c28d9ee1a31bf3327e31`。Repository CI、Windows 编译、控制逻辑、现有 WinUI 回归及 MSI/Setup 验收通过；13 项固件状态机模拟测试通过。C3/RP2040 实体联调、BLE、SoftAP、OTA/FC 刷写、自动连接切换及多信号通用界面仍未完成，详见 docs/device-signals.md。USB 管理不要求绑定；网络接口仅支持认证读取。
+设备管理与认证局域网读取使用 Windows build #140 / `768fd670aab805833da8c28d9ee1a31bf3327e31`。Repository CI、Windows 编译、控制逻辑、现有 WinUI 回归及 MSI/Setup 验收通过；13 项固件状态机模拟测试通过。C3/RP2040 实体联调、BLE、SoftAP、OTA/FC 刷写、自动连接切换及多信号通用界面仍未完成，详见 docs/device-signals.md。该版本的 USB 管理无绑定要求，网络接口仅支持认证读取。
 
 ## 2026-10-26 插件与脚本开发版
 
@@ -357,7 +366,7 @@ FCS 私有固件增加默认关闭的 bridge.configure/status/read 与 ESP-NOW/B
 ## 2026-12-26 FCS 设备树与可选网站连接（未发布）
 
 1. **网关目录。** Windows、Linux 共用 `FcsGatewayTree` 和 `tools/fcs-manager`。`gateway.snapshot` 读取已有主机缓存和进程指标，`gateway.label` 只修改本机标签。保持 `list`、`subscriptions.read` 和 FC 的勾选入口不变。Linux 管理请求须用独立管理凭据。接口与维护见[设备树](docs/fcs-gateway-tree.md)。
-2. **C3 单板。** 配套固件提供可信 LAN 的 HTTP 只读页面。FC 仓库只在节点声明支持时按需读取 `node.request` 的 `gateway.snapshot`，不将其加入定时采集。两种同名快照必须按操作层区分。USB 配网、插件与重装仍在 Windows。CH552 不新增能力。
+2. **C3 单板。** 最新配套固件关闭匿名读数入口，由获授权的客户端查询。FC 仓库只在节点声明支持时按需读取 `node.request` 的 `gateway.snapshot`，不将其加入定时采集。两种同名快照必须按操作层区分。USB 配网、插件与重装仍在 Windows。CH552 不新增能力。
 3. **只读挂载。** `gateway_mount.py` 的导出与接收端分别授权，复用适配器 `kind=gateway` 与原有订阅。禁止再次导出 `ext-` 设备。[部署和撤销示例](docs/fcs-gateway-mounts.md)与 OPC UA 的独立挂载机制分开维护。
 4. **配对与远程动作。** [网站连接程序](docs/fcs-cloud-link.md)由用户在主机上单独运行，绑定一个物理设备和一位所有者。上传和动作默认关闭。每次动作需本地允许并验证所有者的通行密钥断言。唤醒限定预设的本地目标，采样写入仅 Windows USB。配套账户网站独立维护，未上线。本仓库不包含网站代码、账户数据库或凭据。
 5. **共享与分组。** 管理页支持接入树、多级挂载和位置分组，每个来源独立授权，根以下最多四层。网站预览按链接向指定账户只读分享最新有效光照、接收时间、别名、位置和在线状态。撤销由所有者执行。共享、位置与树的层级均不转授控制权限，云端读数允许延迟。

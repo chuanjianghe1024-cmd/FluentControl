@@ -26,3 +26,9 @@ __pycache__/
 # Local OPC UA identities (private keys must never enter Git).
 /opcua-pki/
 /aggregate-pki/
+
+# FCS local authorizations, enrollment output and Gateway storage
+/data/access/
+/.fcs/access/
+c3-bh1750-????????????.json
+*-reader.json

@@ -143,6 +143,16 @@ def signed_request(link, op, args):
     return r
 
 
+def open_setup(port, device, grant):
+    check(sys.stdout.isatty(), "Open the temporary AP from a private interactive terminal")
+    reply=wire(port,device,"FC",'{"operation":"ap.start","arguments":{}}',grant)
+    check(reply.get("ok") is True and reply.get("apActive") is True and
+          reply.get("apSsid")=="FCS-"+device[-6:] and matches(reply.get("setupPassword"),r"[0-9a-f]{16}"),
+          "Could not open the protected setup network")
+    print("Temporary network",reply["apSsid"],"password",reply["setupPassword"])
+    print("Visit http://192.168.4.1 on that network. Keep this terminal private.")
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",required=True)
@@ -150,6 +160,7 @@ def main():
     parser.add_argument("--access-dir",type=Path,default=directory())
     commands=parser.add_subparsers(dest="action",required=True)
     commands.add_parser("status")
+    commands.add_parser("setup",help="Start the temporary AP and display its new password locally")
     commands.add_parser("list")
     for action in ("claim","grant","upload"):
         sub=commands.add_parser(action)
@@ -176,6 +187,8 @@ def main():
             print("Board cleared. Wait for reboot. Old Gateway files and cloud records remain separate.")
             return
         g=None if action=="claim" else read_file(path,target)
+        if action=="setup":
+            return open_setup(port,target,g)
         if action=="list":
             rows=manage(port,target,action,g)["readers"]
             for r in rows:

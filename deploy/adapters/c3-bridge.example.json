@@ -6,8 +6,10 @@
   },
   "bridge": {
     "ip": "192.168.1.42",
-    "deviceId": "c3-bh1750-REPLACE",
-    "bindingKeyFile": "/var/lib/fcs/private/bridge.key"
+    "deviceId": "c3-bh1750-0123456789ab",
+    "bindingKeyFile": "/var/lib/fcs/private/bridge-reader.json",
+    "ownershipId": "11111111111111111111111111111111",
+    "readerId": "22222222222222222222222222222222"
   },
   "inputs": [
     {

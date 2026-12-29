@@ -45,7 +45,7 @@ PY
 
 ### 2. B 只导出选中的信号
 
-在 B 将 [导出示例](../deploy/adapters/gateway-export.example.json) 复制为 `$FCS_DATA/private/export.json`，替换整个 `peer` 占位值为 A 的网关 ID、`deviceId` 为 B 上真实 C3 的设备 ID。每条信号的别名在此授权中唯一。同一来源可使用多个别名，导出进程会合并重复的订阅请求。
+在 B 将 [导出示例](../deploy/adapters/gateway-export.example.json) 复制为 `$FCS_DATA/private/export.json`，替换整个 `peer` 占位值为 A 的网关 ID、`deviceId` 为 B 上真实 C3 的设备 ID。按[设备归属与授权](fcs-ownership.md)将 B 这份授权的 `ownershipId`（示例全 1）和 `readerId`（示例全 2）填在 `exports[].signals[]` 中，均为 32 位小写十六进制。真实 C3 的导出须同时具备存储和上传权限。其他设备省略这两项。A 只接收信号别名及获准的读数，不需要 B 的 C3 凭据。归属或读取者发生变化时，该路只返回 `valid=false`。转让时应撤销旧父的共享与控制令牌。每条信号的别名在此授权中唯一。同一来源可使用多个别名，导出进程会合并重复的订阅请求。
 
 ```sh
 python3 tools/gateway-adapters/gateway_mount.py export "$FCS_DATA" "$FCS_DATA/private/export.json"

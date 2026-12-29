@@ -14,7 +14,7 @@ ESP-NOW C3 + BH1750 → 桥接 C3；BTHome v2 广播 → 同一桥接 C3；桥�
 | BLE | 最多 8 个固定 MAC/addressType 来源；每来源最多 4 个选定信号，总共最多 32 路远端信号 |
 | BTHome v2 | 未加密广播，需 packet ID；battery、temperature、humidity、illuminance、opening、motion；无主动 GATT 连接、无蓝牙设备控制 |
 | 缓存 | C3 与 Gateway 都是有界 RAM 最新值；没有高频 Flash 日志 |
-| 权限 | C3 配对/配置仅 USB；桥读数使用独立挑战 HMAC 的现有 bindingKey；Gateway 使用另外的本机 producer token 与固定授权 |
+| 权限 | C3 配对/配置仅 USB；桥读数使用独立读取者凭据和双向 HMAC 验证；Gateway 使用另外的本机 producer token 与固定授权 |
 
 BTHome 明文广播的 MAC 白名单**不是身份认证**，也没有可信采样时间或跨重启防重放保证。重复 packet ID 不续鲜；首次接收年龄表示本桥观察时间。它适合环境遥测，不应单独触发安防、门锁等敏感动作。加密 BTHome、米家专有格式及 Home Assistant 通用 Bluetooth Proxy 协议尚未实现；本方案是 FCS 数据桥，不是 ESPHome 代理替代品。
 
@@ -22,7 +22,7 @@ BTHome 明文广播的 MAC 白名单**不是身份认证**，也没有可信采�
 
 准备一块常供电桥接 C3，以及一块或多块小节点 C3；当前小节点仍使用真实 BH1750 的原板型。刷入对应分支 Actions 的 `fcs-c3-thonny.bin` / `fcs-c3-recovery.zip`，首装标识与恢复步骤沿用 FCS 的安装恢复手册，不整片擦除身份区、不操作陌生 C3。
 
-在 Windows Gateway 管理页打开 USB 设备 → 小节点 / 蓝牙接入桥 → 读取桥接状态，记录 `stationMac`。配置通过 `bridge.configure` 写入，状态不会回传 PMK/配对密钥。Linux Gateway 仍是 LAN 管理，不新增 Linux USB 恢复/写配置能力；可先在 Windows 配好板子，再交给 NAS/Pi/Linux Gateway。
+先按[设备归属与授权](fcs-ownership.md)分别认领桥接板和小节点，保管各自的机主文件。在持有对应机主凭据的 Windows Gateway 管理页打开 USB 设备 → 小节点 / 蓝牙接入桥 → 读取桥接状态，记录 `stationMac`。配置通过 `bridge.configure` 写入，状态不会回传 PMK/配对密钥。Linux Gateway 仍是 LAN 管理，不新增 Linux USB 恢复/写配置能力；可先在 Windows 配好板子，再交给 NAS/Pi/Linux Gateway。
 
 为网络生成一个 PMK，为每对节点与桥生成不同的 16 字节密钥。两端填相同的该对 key，全部设备填相同 PMK；不要使用文档占位文本或公开测试密钥。可以运行两次：
 
@@ -56,7 +56,13 @@ BTHome 观察模式独占原 BLE singleton，启用时暂停旧 FCS BLE GATT 查
 
 复制 [worker 示例](../deploy/adapters/c3-bridge.example.json) 到本机私有目录，替换桥的 IP、完整 deviceId、来源 MAC 和路径。两份配置的输出 deviceId/sensorId/signalId/valueType/unit/staleMilliseconds 必须一致。BLE 地址来自设备资料/可信配置，当前没有扫描认领 UI。
 
-通过物理 USB 的 `status` 取得桥的 `bindingKey`，保存为 worker 配置引用的 `bridge.key`（只有 64 位十六进制文本）。可使用 FCS 本机控制台；使用控制台时先退出占用同一串口的 Gateway。不要把 key、PMK、配置中的密钥、token 或用户真实 MAC 提交到仓库。Linux 将私有目录权限设为 700、密钥文件 600；Windows 放在当前用户私有目录。
+真实 C3 的 `bindingKeyFile` 沿用配置字段名，文件内容为专门给桥接进程签发的完整读取者 JSON。旧版 `bridge.key` 文本和含 `ownerKey` 的机主文件均不能使用。关闭占用串口的程序，在机主电脑执行下例。替换端口与设备 ID，选择尚不存在的私有输出文件。
+
+```powershell
+python tools/gateway-adapters/ownership_usb.py --port COM7 --device c3-bh1750-0123456789ab grant --allow-upload --out "$HOME/private/bridge-reader.json"
+```
+
+安全地将该文件交给运行 worker 的账户，在 `bridge` 中将 `bindingKeyFile` 指向它，将 `ownershipId` 和 `readerId` 设为这次签发的标识。示例全 1、全 2 分别是两个占位值。读取者必须允许上传，因为桥要把数据转给 Gateway。保留同目录的 `ownership_usb.py`、`terminal_usb.py` 和 `common.py`。轮换凭据后重新核对两个标识并重启 worker，切勿让它自动接受新机主。不要把 key、PMK、配置中的密钥、token 或用户真实 MAC 提交到仓库。Linux 将私有目录权限设为 700、密钥文件 600；Windows 放在当前用户私有目录。
 
 在 Gateway **同一主机/容器网络命名空间**运行可信 Python 3.10+ worker（只依赖标准库）：
 
@@ -72,7 +78,7 @@ Gateway 管理页会出现 `ext-radio-desk`、`ext-radio-room`；FC 打开现有
 
 ESP-NOW 使用加密单播和应用 HMAC，桥每轮随机挑战只接受一次响应，900 ms 过期；节点仅在有效查询后测量，限 1 Hz。缓存年龄从桥发出查询时开始，保守包含采样/传输时间。无线丢包不重放动作，也不把旧值当作新测量。
 
-桥 LAN 返回 `fcs-node/2` + `extensions.fcs.bridge`（`fcs-bridge/1`），含 bootId、sourceId、sequence、ageMilliseconds、类型/单位/质量。HTTP `GET /v2/bridge` 双向 HMAC 与随机 nonce 使用 `BRIDGE-READ` 域，与旧 READ 分离；无签名公共请求不可读取此缓存。HTTP 本身未加密，HMAC 提供身份/完整性，需在可信局域网或安全隧道中使用。
+桥 LAN 返回 `fcs-node/2` + `extensions.fcs.bridge`（`fcs-bridge/1`），含 bootId、sourceId、sequence、ageMilliseconds、类型/单位/质量。真实 C3 先通过 `GET /v2/challenge` 核对设备和归属，再对 `GET /v2/bridge` 使用读取者标识、一次性挑战和客户端随机数签名，并校验响应签名。缺少授权或身份不符时无法读取缓存。HTTP 本身未加密，HMAC 提供身份/完整性，需在可信局域网或安全隧道中使用。
 
 worker 将原始年龄加上保守网络耗时，按 bootId/sequence 去重，再通过已有 producer 发送；读取重试、Publisher 重试与重复广播都不刷新原接收时间。TTL 由授权决定（500–60000 ms）；离线后订阅进入 stale/unavailable，旧值变 null。单个桥错误只影响其 worker/信号，不终止 Gateway 其他服务。原始 C3 BH1750 USB/LAN 查询保持可用。
 
@@ -82,6 +88,6 @@ worker 将原始年龄加上保守网络耗时，按 bootId/sequence 去重，�
 
 This unreleased preview connects up to four paired ESP-NOW BH1750 nodes and eight explicitly selected BTHome v2 broadcasters through a C3 Wi-Fi bridge. The physical BH1750 inventory and `fcs-node/2` remain intact. Remote values become explicitly granted `ext-*` virtual Gateway resources consumed by the existing subscription core, FC and configured integrations.
 
-Install the matching FCS firmware, provision keys/roles over USB, match the router's fixed 2.4 GHz channel, enable the supplied adapter grant and run the standard-library Python worker alongside Gateway. PMK is shared by the network; LMKs are pairwise. Binding keys and local producer tokens remain separate. Linux deployment supports LAN acquisition; USB provisioning/recovery still requires the supported Windows path. No automatic worker packaging/startup, cloud upload, sharing, mesh, encrypted BTHome, Xiaomi decoder or generic Bluetooth Proxy is included.
+Install the matching FCS firmware, provision keys/roles over USB, match the router's fixed 2.4 GHz channel, enable the supplied adapter grant and run the standard-library Python worker alongside Gateway. PMK is shared by the network; LMKs are pairwise. For a physical C3, issue a dedicated reader using `grant --allow-upload`. Set `bindingKeyFile` to that private reader JSON and pin its two IDs. Keep this credential separate from the owner file and local producer token. Linux deployment supports LAN acquisition; USB provisioning/recovery still requires the supported Windows path. No automatic worker packaging/startup, cloud upload, sharing, mesh, encrypted BTHome, Xiaomi decoder or generic Bluetooth Proxy is included.
 
 BLE support is a passive, unencrypted BTHome subset with packet IDs: battery, temperature, humidity, illuminance, opening and motion. MAC allowlists are not authentication; BLE age is observation age, not a verified sensor timestamp. Observer mode pauses legacy FCS BLE GATT queries. ESP-NOW replies are challenge-bound and authenticated; duplicate/expired data never renews freshness. All buffers are bounded RAM. Software checks and firmware builds must be reported separately from physical RF, coexistence, recovery and long-running acceptance.

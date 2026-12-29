@@ -61,9 +61,25 @@ Close normally to keep FC in the tray; exit from the tray before manually instal
 
 ## 光照订阅与历史记录 / Light subscriptions and history
 
-固件、组合接线、驱动和说明书链接集中在 [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors)（当前私有，需要访问权限）。v0.3.135 已发布原生 RP2040 USB 订阅、0.2 秒至 24 小时采样设置与本地历史。先保存兼容固件并退出 Thonny，再在设置 → 自动调节预设 → 光照强度中发现设备；也可添加 HTTP 来源。添加后默认采集当前来源的历史，自动亮度保持关闭；历史容量合计 64 MiB，满后轮换最早分段。参见[接入步骤与验证边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md)。Windows/WinUI/MSI/Setup 自动化已通过；实体 RP2040 完整联调、真实显示器和混合 DPI 仍未确认。以上仅说明 v0.3.135 的能力。C3 开发版使用下方的 FCS 网关管理页。
+### 旧版 RP2040 / Legacy RP2040
 
-Firmware, board/sensor combinations and official setup links live in [FluentControl-Sensors](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors), currently private. v0.3.135 ships native RP2040 USB subscriptions, 0.2-second–24-hour sampling and 64 MiB rolling local history across subscriptions. Install compatible firmware, close Thonny, then discover the device under Settings → Adaptive presets → Illuminance; HTTP sources are also supported. Adding a source records the active source while leaving brightness automation off. See the [connection guide and validation boundary](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). Windows/WinUI/MSI/Setup automation passed; physical RP2040 integration, real displays and mixed DPI remain unverified. This describes v0.3.135. For C3 preview builds, use the Gateway manager below.
+v0.3.135 的 RP2040 仍按[旧版光照接入指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md)使用。该版支持 USB 和 HTTP 来源、0.2 秒至 24 小时采样设置及 64 MiB 本地轮换历史。添加来源后，自动亮度默认关闭。C3 开发版使用下方的 USB 认领流程。
+
+For RP2040 on v0.3.135, use the [legacy setup guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). This release supports USB and HTTP sources, 0.2-second to 24-hour sampling and 64 MiB of rolling history. Automatic brightness stays off by default. C3 preview builds follow the USB steps below.
+
+### C3 首次使用与二手交接 / C3 setup and resale
+
+[USB 认领与转交指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md)适用于配套开发版。全程可离线，暂时需要 USB 命令行工具。发现设备不会自动认领。
+
+1. 退出 Thonny 和占用串口的程序。连接 USB 数据线，用 `ownership_usb.py` 的 `status` 查询实际串口上的完整设备编号和归属。
+2. 自己的新板显示 `unclaimed` 时，核对编号后执行 `claim`。二手板先不要接入自己的 Wi-Fi。显示 `owned` 或 `clear required` 时，如果确定要转手，核对实物和完整编号，按指南确认 `clear`。**此操作会删除板上用户数据**。等待重启并确认 `unclaimed` 后再认领。自己已认领的板使用原凭据即可。
+3. 在同一用户的 [Windows Gateway 管理页](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway.md)配置 Wi-Fi、检查模块，回到 FC 自动调节页勾选光照信号。更换归属或读者授权后，取消旧订阅并重新勾选。其他网关由所有者单独授权，默认只看实时值，不要复制所有者文件。
+
+The matching preview uses an offline [USB ownership tool](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md). Finding a device does not claim it.
+
+1. Close Thonny and other serial tools. Connect a USB data cable and run `ownership_usb.py` with `status` to read the full device ID and ownership state on the actual port.
+2. For a new `unclaimed` board, verify the ID and run `claim`. Keep a used board off your Wi-Fi. If it reports `owned` or `clear required` and you intend to transfer it, check the physical board and full ID before confirming `clear`. **This erases user data on the board.** Wait for reboot, confirm `unclaimed` and claim it. If the board is already yours, use the existing credential.
+3. Open the [Windows Gateway manager](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway.md) under the same Windows account to set up Wi-Fi and check modules. Select light readings under automatic adjustment in FC. After replacing ownership or reader credentials, deselect and reselect the signal. Issue separate grants for additional Gateways. They default to live reads only. Keep the owner file private.
 
 
 ### 离线历史 / Offline history
@@ -86,15 +102,15 @@ The BOX-3 preview reads C3 sensors locally or connects to a parent Gateway. Sele
 
 ### C3 硬件模块 / C3 hardware modules
 
-开发预览。用 USB 接入配套 C3，在 Windows Gateway 选择设备 → 硬件模块 → 安装或试读。光照预设保留 ambient-01。见[接线与示例](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-hardware-modules.md)。
+开发预览。完成认领后，用 USB 接入配套 C3，在 Windows Gateway 选择设备 → 硬件模块 → 安装或试读。光照预设保留 ambient-01。见[接线与示例](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-hardware-modules.md)。
 
-Preview builds support USB module installation and diagnostics in Windows Gateway. Connect a compatible C3, open 硬件模块 and follow the [wiring and validation guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-hardware-modules.md).
+Preview builds support USB module installation and diagnostics in Windows Gateway. Claim a compatible C3, open 硬件模块 and follow the [wiring and validation guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-hardware-modules.md).
 
 ### 可选常驻网关 / Optional always-on Gateway
 
-FC 默认使用自带的本机 Gateway，无需其他设备或 Docker。NAS / 树莓派上的 Linux 网关可选；[部署与功能边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。
+开发版 FC 默认使用自带的本机 Gateway，无需其他设备或 Docker。NAS / 树莓派上的 Linux 网关可选；[部署与功能边界](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。
 
-FC defaults to its bundled local Gateway. An optional Linux/Docker Gateway can collect continuously on a compatible NAS or Raspberry Pi. This is development work pending release and physical acceptance; see the deployment guide above.
+The FC preview defaults to its bundled local Gateway. An optional Linux/Docker Gateway can collect continuously on a compatible NAS or Raspberry Pi. This is development work pending release and physical acceptance; see the deployment guide above.
 
 ### 网关管理页 / Gateway manager
 
@@ -102,18 +118,18 @@ FC defaults to its bundled local Gateway. An optional Linux/Docker Gateway can c
 
 Development builds open the selected local or remote Gateway manager. Windows/Linux share the device UI; Linux uses a separate management token for LAN discovery and registration. FC/HA reader credentials remain read-only, and USB management/recovery remain Windows-only.
 
-### 设备树与单板预览 / Device tree and standalone C3 preview
+### 设备树与授权访问 / Device tree and authorized access
 
 以下操作需要兼容的开发版和配套固件，尚未完成实机验收。
 
-1. **只有一块 C3** 时，先通过 USB 连接 Wi-Fi，在路由器查出 C3 地址。用同一可信局域网内的手机打开 `http://<C3 的 IPv4>:8766/`，查看光照和运行状态。页面使用未加密的 HTTP，同网可达者能读取，请勿向公网开放。浏览页面不会触发本地规则。
+1. **只有一块 C3** 时，可在授权的本机 Gateway 中离线查看读数，无需部署网站。新固件不再提供匿名读数网页。检测到 Wi-Fi 断开或重连时，板上读数会清空，归属保持不变。原主机和云端的已有记录需要原用户另行管理。
 2. **使用 FC** 时，打开 FCS 设备管理，选择网关本身查看 CPU、内存和订阅数量。扫描设备，点选设备名称，再点“读取传感器与能力”。支持时可按需读取节点健康。通过“编辑名称和位置”填入“家 / 书房”，切换到“按位置”即可找到设备。返回 FC 自动调节页勾选光照信号。详见[网关与设备树](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-tree.md)。
 3. **多处设备**可通过[只读挂载](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-mounts.md)接入。每个来源独立授权。上级离线时下级状态未知，请先检查上级。位置分组不会改变权限。需要操作时另行配置[父网关控制与接替顺序](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-mount-v2.md)。
 4. **网站配对**默认关闭，需要常开的授权客户端和配套网站，公共站点尚未上线。上传可能延迟。分享光照仅提供只读访问。唤醒电脑、修改采样需在本机分别允许，并由所有者逐次验证。详见[可选网站连接](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-cloud-link.md)。
 
 These steps require matching preview builds and firmware. Hardware acceptance is pending.
 
-1. **C3 only** — provision Wi-Fi over USB and find the board's IPv4 address on the router. Open `http://<C3 IPv4>:8766/` on a trusted LAN to check light and health. Anyone with network access can read the unencrypted page. Keep it off the internet. Preview reads never trigger local rules.
+1. **One C3**. Use an authorized local Gateway to read it offline without a website. Current firmware has no anonymous readings page. Detected Wi-Fi disconnects and reconnects clear on-board readings and keep ownership intact. Existing host and cloud records remain with the original user.
 2. **With FC** — open FCS device management. Select the Gateway for process CPU, memory and subscription counts. Scan, select a device, then read sensors and capabilities. Read node health if available. Save a location such as `Home / Study` and switch to the location view. In FC, select the light signal for adaptive brightness. See the [device tree guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-tree.md).
 3. **Multiple sites** — use [read-only mounts](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-mounts.md) with separate grants per source. If descendants show unknown status, check the parent first. Moving a device between locations does not change permissions. [Single-controller grants](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-mount-v2.md) are optional.
 4. **Optional website** — the [website link](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-cloud-link.md) is off by default. It needs an always-on client and a compatible account site, which has not launched publicly. Uploads may lag. Sharing light readings gives read access only. Each wake or sampling command requires local permission and fresh owner verification.

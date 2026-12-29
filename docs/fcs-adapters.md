@@ -47,6 +47,10 @@ CAN 配置见 [socketcan.example.json](../deploy/adapters/socketcan.example.json
 
 ROS 输入见 [ros2.example.json](../deploy/adapters/ros2.example.json)；仅导出见 [ros2-export.example.json](../deploy/adapters/ros2-export.example.json)。导出使用独立的 **gateway.token 读取凭据**，不使用 manager.token 或生产者 token；当前导出 worker 连接同机 Linux/HTTP host 的 `127.0.0.1:<port>/rpc`，未实现 Windows 命名管道读取。可同时配置 `inputs` 与 `exports`。输出只允许 `/fcs/telemetry/*`，输入禁止该前缀，输出也不转发外部适配器资源，减少自动反馈环路。ROS remap 或其他中继仍应由部署者检查。
 
+真实 C3 按[设备归属与授权](fcs-ownership.md)给本机 Gateway 授权。在 `exports[]` 中同时替换设备 ID、`ownershipId`（示例全 1）和 `readerId`（示例全 2）。每个目标话题单独匹配本机授权，要求 `storageAllowed=true` 且 `uploadAllowed=true`。撤权或转让后，旧话题只能得到无效值。配置中不得放读取密钥或机主密钥。非 C3 设备省略这两个标识。
+
+For physical C3 exports, set both scope IDs from the current Gateway grant on every topic. Storage and upload permission are required. Keep the grant file private.
+
 Build/publish the appropriate Gateway, install Python and optional ROS packages, copy the disabled examples, explicitly enable only your resources, and restart. Set absolute token-file paths in worker configurations. Imports use per-adapter producer tokens; ROS telemetry exports use the separate read-only Gateway token and currently require the same-host HTTP host. No keys are embedded in the examples. Missing/disabled configuration opens no producer listener.
 
 ## CAN 及其他有线接入需要准备什么

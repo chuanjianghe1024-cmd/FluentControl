@@ -1,104 +1,83 @@
-# FCS Gateway 最小运行版
+# FCS Gateway 开发预览 / FCS Gateway preview
 
-> **架构目标：FCS 独立发行，FC 作为客户端。** 当前 Gateway 工程暂存在 FC 仓库并由 FC CI 生成便携 Artifact；这仅是迁移阶段。FCS 源码仓库保持私有，用户最终通过 FluentControl 网站获取 FCS 独立包或默认捆绑 FCS 的 FC 安装包。网站分发的独立安装包与独立构建尚未交付。正式分拆计划见 [FCS 独立版本与发行策略](https://github.com/chuanjianghe1024-cmd/FluentControl-Sensors/blob/main/docs/release-policy.md)。
+**新版 C3 先用 USB 认领，再在 Gateway 管理，在 FC 勾选订阅。** 设备出现在列表中只代表已发现。电脑、NAS 或手机接入同一个 Wi-Fi 也要单独获得授权。请先看[认领、增加读者与二手交接](fcs-ownership.md)。以下步骤需要配套的开发版固件和 Gateway，实机验收尚未完成。
 
-## 可选 Linux / Docker 常驻宿主（开发中）
+**Claim a new C3 over USB, manage it in Gateway, then select a subscription in FC.** Discovery alone gives no access. Each computer, NAS or phone needs its own grant, even on the same Wi-Fi network. Start with [ownership and transfer](fcs-ownership.md). These instructions require matching preview builds and await physical testing.
 
-FC 默认仍使用随包安装的本机 Windows Gateway。新增可选 `.NET 10` LAN-only 宿主与 FC 远程连接设置，适用于兼容的 NAS、树莓派及 Linux；不会要求普通桌面用户安装 Docker。部署、认证、历史上限及验证边界见 [独立宿主说明](fcs-gateway-host.md)。
+## 首次接入
 
-FC still defaults to its bundled Windows Gateway. An optional Linux/Docker LAN host and remote connection settings are available in development; see the linked deployment guide for scope and validation limits.
+1. 确认板子已装配套 FCS 固件。插入 USB 数据线，核对 COM 口，退出 Thonny、FC 及其他串口工具。若 Gateway 正在扫描，先运行 `FluentControl.FcsGateway.exe --stop`。
+2. 在 FC 仓库根目录使用 Python 和 `pyserial` 运行下方命令。将 `COM7` 换成实际端口。第一条只检查状态。**仅在状态为 `unclaimed` 时运行第二条**，将示例 ID 替换为刚读出的完整 ID。
+3. 用同一个 Windows 用户启动 `FluentControl.FcsGateway.exe --manage`，或在 FC 打开“FCS 设备管理”。选择本机 Gateway 和对应设备，读取传感器清单，按需配置 Wi-Fi 或安装模块。回到 FC 自动调节页勾选可读的光照信号 `illuminance`（`lx`）。取消勾选只停止该订阅。
+4. 使用另一台 Gateway 时，由所有者经 USB 单独签发读者文件。只把该文件交给获准的主机。不要复制所有者文件或整个数据目录。默认读者只看实时值，不能管理设备、持久化或上传。明确允许上传的读者仍没有 USB 控制权。
 
-## 当前 Windows 实现
+## First connection
 
-- 新独立项目 `src/FluentControl.FcsGateway/`，Windows x64/.NET 8，可单独运行的后台进程。
-- 同一个 Windows 用户最多运行一个 Gateway（mutex）；通过本机 Named Pipe `FluentControl.FcsGateway.v1` 通信，并启用 CurrentUserOnly。
-- Gateway 通过 UDP 42735 发现兼容设备，按固定 `http://发现来源IP:8766/v1/sample` 验证读取；只接受私有 IPv4 地址、`fc-device/1` 及合法 deviceId、lux/有效性数据。不会根据未认证广播内容执行管理命令。
-- 周期刷新，保留上次成功时间和最近有效 lux；12 秒没有成功数据标记离线，离线不将旧值显示为实时。
-- Gateway 在后台每 5 秒检查 USB 候选端口；端口改变或距上次探测满 30 秒时，对自动允许的 VID/PID 发送只读 PING 验证设备身份。串口探测与主动读取/管理共用独占门闩；设备暂时占用不会停止后续重试。无设备时不会打开任意 COM 口。
-- IPC 操作：`status`（进程状态）、`list`（设备快照）、`discover`（主动扫描 + 当前快照）。按请求一行 JSON/响应一行 JSON。
-- 既有 FC 光照读取仍保留直连兼容；Gateway 本身不修改设备网络配置、插拔 USB 或改变自动亮度。
-- `--self-test` 为纯本地格式与安全边界回归；它不是 ESP32-C3 实机测试。
+1. Use a C3 running matching FCS firmware. Connect a USB data cable, check the port and close Thonny, FC and other serial tools. Stop a scanning Gateway with `FluentControl.FcsGateway.exe --stop`.
+2. Run the commands below from the FC repository with Python and `pyserial`. Replace `COM7` with your port. The first command reads status only. **Run the second command only for `unclaimed`** and substitute the complete ID reported by the first.
+3. Start `FluentControl.FcsGateway.exe --manage` under the same Windows account or open FCS device management in FC. Select the local Gateway and the device. Inspect sensors, configure Wi-Fi or install modules there. In FC, select a readable `illuminance` signal in `lx` under automatic adjustment. Clearing the checkbox only ends the subscription.
+4. Issue a separate reader grant over USB for each additional Gateway. Transfer only that grant, keeping the owner file and data directory private. A default reader gets live values only. An upload-enabled reader can store and forward readings but still cannot control the board over USB.
 
-## P0 设备发现验收
+```powershell
+python tools/gateway-adapters/ownership_usb.py --port COM7 status
+python tools/gateway-adapters/ownership_usb.py --port COM7 --device c3-bh1750-0123456789ab claim
+```
 
-- 已实现：Gateway 自行发现 LAN/USB，使用稳定 sourceId 合并设备；原 USB 端口改变后新端口可更新同一身份，而不会新建第二台设备。USB 管理通过 AUTO 找到真实端口时，状态不再显示伪端口 AUTO。
-- 尚需 Windows 实机验收：带固件的 C3 插拔、占用 COM 口（Thonny）、USB 供电转纯电源、LAN 改 IP、睡眠唤醒、丢包及多设备并发。`--self-test` 只验证纯逻辑，**不能**代替串口与硬件验收。
+| 状态 / Status | 处理方式 / What to do |
+| --- | --- |
+| `unclaimed` | 核对实物后认领。Check the board and claim it. |
+| `owned` | 自己的设备使用原凭据或让所有者签发读者授权。Use the existing credentials or request a new reader grant. |
+| `clear required` | 旧配置缺少归属证明，须确认清空后再认领。Legacy settings require a confirmed wipe before a new claim. |
 
-## 独立发行与 FC 客户端边界
+Windows 默认在 `%LOCALAPPDATA%\FluentControl\FcsGateway\access\<deviceId>.json` 读取凭据。设置 `FCS_DATA` 后，Gateway 使用该目录下的 `access`。Linux 宿主默认使用工作目录中的 `data/access`，部署时请显式指定同一 `FCS_DATA`，目录用 `0700`、文件用 `0600`。Linux USB 工具未设置环境变量时默认写到 `~/.fcs/access`，与宿主默认路径不同。不要把凭据粘贴到日志、工单或脚本。
 
-目标状态：Gateway、硬件传输适配器、设备发现/管理、Signal 订阅 API 与其版本化能力清单由 FCS 仓库维护，并通过 FCS 独立版本发布。FC 安装包默认捆绑经过验证的指定 FCS 版本；FC 只通过受限 IPC/API 请求订阅、读数和获准的设备操作。其他应用可以直接使用 FCS，无需安装 FC。
+Windows reads credentials from `%LOCALAPPDATA%\FluentControl\FcsGateway\access\<deviceId>.json` by default. Set `FCS_DATA` to use its `access` subdirectory instead. On Linux, configure the same explicit `FCS_DATA` for the host and tools. Their defaults differ (`data/access` under the host working directory and `~/.fcs/access` for the USB tool). Use directory mode `0700` and file mode `0600`. Keep credentials out of logs, issues and scripts.
 
-当前仍处于迁移阶段：Gateway 的 .NET 工程位于 FC 仓库，FC 的界面与旧兼容路径仍存在；FCS 仓库目前没有 Release 工作流或独立 Gateway 包。因此本次 Gateway 代码提交不代表已经交付独立 FCS 产品。首个面向用户的 FCS 版本发布前需要将 Gateway 与维护测试迁入 FCS 仓库，建立独立 CI/构建产物，并由网站分发；FC 构建继续捆绑一个固定的兼容 FCS 版本。
+## 重连与转手 / Reconnection and resale
 
-## 下一阶段 / Not yet implemented
+- 固件检测到断网、重连或 IP 变化时清理板上采样与运行缓存，保留现有归属。切换 Wi-Fi、从 Gateway 移除设备或在 FC 取消订阅都不会转移所有权。
+- 收到未清空的二手板时，**先不要配置新 Wi-Fi**。按[交接指南](fcs-ownership.md)在 USB 上核对实物和完整 ID，确认清空。无需旧账户，操作会删除板上用户数据。等待重启并再次确认 `unclaimed`，再认领和配网。硬件编号不变，新归属和读者凭据重新生成。
+- 旧主机或云端已保存的数据需要原用户另行管理。新用户不要继承旧主机目录、历史库或云链接。更换凭据后，在 FC 取消旧订阅并重新勾选，脚本和导出配置也要重新绑定。
 
-- 完整规则引擎、插件代码加载、设备端刷写、BLE 配网、云同步和独立图形管理器均未交付。
-- 公开只读 LAN 设备要求升级到新 C3 固件；旧的签名固件不能被 Gateway 匿名读取。FC 已保存的签名订阅仍按旧流程工作。
-- 独立 Gateway 当前以可执行文件形式提供，FC 默认安装包会捆绑它；更灵活的独立 MSI 安装器仍待专门验证。
-- 只有在用户已登录、且运行 Gateway 的 Windows 电脑保持唤醒时，后台扫描才会继续。该进程不会替代可 24 小时独立运行的 C3 规则引擎。
+- When firmware detects a disconnect, reconnect or IP change, it clears on-board readings and runtime caches while retaining ownership. Wi-Fi changes, removing a Gateway entry or unsubscribing in FC do not transfer ownership.
+- **Keep a used board off your Wi-Fi until cleared.** Follow the [transfer guide](fcs-ownership.md) to verify the physical board and full ID over USB, then confirm erasure. This deletes user data on the board without requiring the previous account. Wait for reboot, verify `unclaimed`, claim and provision Wi-Fi. The hardware ID stays fixed. The new owner and readers get fresh credentials.
+- Existing host and cloud copies remain separate. Keep old data directories, history databases and cloud links with their original owner. After replacing a grant, deselect and reselect the signal in FC and rebind scripts and exports.
 
-## 配网入口状态
+## 运行与管理 / Running Gateway
 
-首次配网的 C3 SoftAP 网页（FCS-xxxxxx / http://192.168.4.1）与 FC 原有 USB Wi-Fi 配网向导已提供，Gateway 是配网成功后用于 LAN 发现及实时光照验证的组件。BLE 当前仅有原有认证读取功能，**BLE 直接提交 Wi-Fi 密码的安全配网通道尚未实现**；不允许为了实现此入口而让 Wi-Fi 密码在未经加密的 BLE 特征值中传输。独立图形控制台与无线规则下发仍待实现；FC 已增加 USB 插件管理入口。
+| 功能 / Feature | Windows x64 | Linux / NAS / Docker |
+| --- | --- | --- |
+| 进程 / Runtime | `src/FluentControl.FcsGateway`, .NET 8 | `src/FluentControl.FcsHost`, .NET 10 |
+| 管理 / Manager | `FluentControl.FcsGateway.exe --manage` | [宿主说明 / Host setup](fcs-gateway-host.md), `manager.token` |
+| 客户端 / Clients | 同用户命名管道 / same-user pipe `FluentControl.FcsGateway.v1` | FC / HA 使用只读 `gateway.token` / read-only token |
+| 设备操作 / Devices | 授权 USB 管理、恢复及 LAN 读取 / authorized USB management, recovery and LAN reads | LAN 读取、登记和发现 / LAN reads, registration and discovery |
 
-## 生命周期与安装升级
+FC 预览安装包默认捆绑本机 Gateway，按需启动。Windows 便携构建 `FCS-Gateway-x64` 也可单独运行 `--serve`，无需网站账户。同一用户只能运行一个实例。关闭 FC 或管理页不会停止后台进程。切换版本、升级、卸载或使用独占串口工具前，先退出 FC，再运行 `--stop`。电脑休眠会暂停采集。独立 MSI 和常驻系统服务尚未提供。
 
-FC 安装包默认包含网关可执行文件，但只有用户打开 FCS 设备页面并需要发现时才启动后台进程，避免单纯启动 FC 就永久打开扫描服务；进程可以在 FC 窗口关闭后继续运行。独立使用可运行 `FluentControl.FcsGateway.exe --serve`，退出/升级前可显式运行 `FluentControl.FcsGateway.exe --stop`；停止请求只允许同一 Windows 用户经本机 IPC 发送。卸载与升级前应先关闭 FC，再停止该进程，避免 MSI 的文件占用提示。当前还没有独立 MSI 安装器或可选系统服务。
+Windows 管理页绑定临时回环端口，使用有时限的会话凭据并检查 Host 和 Origin。不要分享管理页链接。Linux 使用独立管理凭据登记设备，未开放远程 USB 写入或刷写。两端共用设备树与位置分组。网络设备访问使用经认证的 HTTP，读数仍以明文传输。仅用于可信网络，不要向公网开放 `8766`。
 
-## v1 USB 管理集中到 Gateway（本次迭代）
+The Windows preview bundles Gateway and starts it on demand. The `FCS-Gateway-x64` portable build can also run with `--serve` without a website account. Only one instance runs per user. Closing FC or the dashboard leaves Gateway running. Exit FC and use `--stop` before switching versions, upgrading, uninstalling or using a separate serial tool. Sleep pauses collection. A standalone MSI and system service remain pending.
 
-FCS Gateway 现在拥有 USB CDC 的端口发现、物理设备身份握手、光照 READ 和经过白名单的管理 FC 命令。FC 配网向导、设备管理和生产模式的 USB 订阅通过本机 Named Pipe 调用 Gateway；原有 FC 串口实现暂作回归测试与迁移兼容参考，不再是这些入口的主路径。
+The Windows manager uses a temporary loopback port, an expiring session credential and Host/Origin checks. Keep the management link private. Linux uses separate management credentials for registration and has no remote USB writes or flashing. Both hosts share the device tree and location groups. Authenticated HTTP still carries cleartext readings. Restrict it to trusted networks and keep port `8766` off the internet.
 
-IPC 操作：
-- `usb.discover`：`port=AUTO|COMx`，返回已验证 `{port, identity}` 列表；
-- `usb.manage`：提供 `deviceId`、`port`、已知管理 `command` 与对象 `arguments`；Gateway 必须重新 PING 核对身份后才通过物理 USB 发送；
-- `sample.read`：按稳定设备 ID 优先 USB READ；USB 不可用时尝试该身份在 Gateway 发现并读取验证的公开 LAN 来源；不假设仅拔掉数据线就能保持光照不中断；
-- `list` / `discover`：报告 USB/LAN 去重设备与有效性、最近成功读数、过期状态；`capabilities`：返回目前支持的传输与管理范围，以及插件/脚本运行时状态。
+## 开发接口 / Developer interfaces
 
-若 Gateway 是独立启动，本机 IPC 仍仅允许同一 Windows 用户；这是单用户管理信任边界。返回 USB 绑定密钥仅允许同用户本机请求，不通过公开 LAN 接口返回。私有网络中的公开传感器接口仅用于读取，仍不提供管理写入。
+- `list`、`discover` 和 `usb.discover` 根据硬件 ID 合并 USB 与 LAN。UDP `42735` 广播和自动候选串口的 `PING` 只用于发现。新版 C3 不提供匿名读数网页。`subscriptions.read` 返回有效性、时效、`ownershipId`、`readerId` 及 `storageAllowed`、`uploadAllowed`、`controlAllowed`。读取失败时不要把缓存当成实时值。
+- `node.request` 在真实 C3 上可同时指定顶层 `expectedOwnershipId`、`expectedReaderId`，使过期控制请求在执行前失败。USB 管理要求所有者凭据。LAN 每次签名请求并校验响应，授权失败不会降级到匿名读取。USB 与 LAN 可分别用于同一台已授权设备。
+- [插件与脚本](fcs-plugin-contract.md)由 Gateway 管理。脚本的 C3 输入须固定 `ownershipId` 和 `readerId`，WoL 要求控制权限，HTTPS 动作要求上传权限。Windows 脚本另需 Python 3.10+。可选 [OPC UA](fcs-opcua.md) 适配器未捆绑，C3 导出和挂载都要固定这两个 ID 并允许持久化和上传。
 
-**当前局限**：没有独立 MSI 安装器（Gateway 二进制可独立执行），当前源码暂在 FC 解决方案中并捆绑 FC 安装包；计划在稳定协议和 CI 验证后抽出可复用 FCS 独立工程与发行包。旧签名 LAN 客户端保留兼容读取，不能由 Gateway 的新匿名读取冒充验证通过。BLE Wi-Fi 安全配网仍未实现；USB 插件安装与本地规则已有开发实现，参见 [插件清单设计](fcs-plugin-contract.md)。
+- `list`, `discover` and `usb.discover` merge USB and LAN by hardware ID. UDP port `42735` and USB `PING` only discover devices. Current C3 firmware has no anonymous readings page. `subscriptions.read` reports validity, freshness, `ownershipId`, `readerId`, `storageAllowed`, `uploadAllowed` and `controlAllowed`. Never present a failed read as a fresh cached value.
+- A physical C3 `node.request` can supply both top-level fields `expectedOwnershipId` and `expectedReaderId` to reject a stale command before execution. USB management needs owner credentials. LAN requests and replies are authenticated with no fallback to anonymous reads.
+- Gateway manages [plugins and scripts](fcs-plugin-contract.md). Pin C3 inputs to `ownershipId` and `readerId`. WoL requires control permission and HTTPS actions require upload permission. Windows scripts also need Python 3.10+. The optional [OPC UA adapter](fcs-opcua.md) requires both IDs and storage and upload permission for C3 exports and mounts.
 
-## 独立部署（便携预览）
+## 固件损坏时恢复 / Firmware recovery
 
-Windows build 成功通过完整验证后额外上传 `FCS-Gateway-x64` Artifact，内含 Gateway 独立自包含 .NET 8 运行时、依赖和配置文件。解压后可执行 `FluentControl.FcsGateway.exe --serve`；关闭前使用 `--stop`，或在控制台按 Ctrl+C。无需安装 FC、网站登录或网关级管理员权限。**这是便携预览，不是独立 MSI/Setup 安装器**；目前仅提供 Named Pipe 控制面，没有独立桌面 UI。一个用户同时运行 FC 捆绑的 Gateway 与独立版时，同名互斥锁保证只能有一个实例；请避免版本不一致，切换版本先执行 `--stop`。
+日常转手使用清空流程。固件损坏时，在 Windows 管理页选定实际 COM 口，先“验证 FCS 设备”，再确认清空和重装。只接受可信的 `fcs.recovery/2` ZIP。工具核对板型、4 MB 容量、芯片 MAC、`FCSID001` 制造标记及包摘要，在同一连接上擦除、写入、读回并保留 4 KiB 身份区。包摘要用于检查完整性。未知设备拒绝重装，不能仅凭 USB 型号或 ESP32-C3 型号判断。程序无法启动可按板型进入 BOOT。首次制作或制造标记丢失需要维护者使用指定 Thonny 流程。重装后重新认领。
 
-## 插件与脚本开发版
+Use the normal wipe for transfers. For damaged firmware, select the exact COM port in the Windows manager, verify the FCS board and confirm erasure before reinstalling. Use a trusted `fcs.recovery/2` ZIP. The bundled tool checks the board, 4 MB flash, factory MAC, `FCSID001` manufacturing marker and package digest. It erases, writes and reads back on one connection, preserving the 4 KiB identity sector. Unknown boards are refused. Use BOOT mode if needed. First enrollment or a lost marker requires a maintainer's Thonny workflow. Claim the board again after recovery.
 
-FC 传感器设置提供「C3 插件与规则」：读取存储、安装、配置/启用、手动动作、规则应用、回滚、卸载、安全模式恢复。Gateway 命令行可创建、验证和干运行复杂脚本，详见 [操作与 SDK](fcs-plugin-contract.md)。
+## 验证范围 / Validation
 
-## 2026-10-27：独立设备管理与 USB 重装（开发版）
+`--self-test` 和 CI 不能代替实体 C3、Windows 串口、断网重连、二手交接、真实唤醒与 NAS / 树莓派常驻验证。
 
-运行 `FluentControl.FcsGateway.exe --manage` 打开本机浏览器管理端；服务与 FC 生命周期分离。FC 的 FCS 页面只有启动入口及远端 Gateway 连接设置，自动调节页通过勾选设备订阅信号，不再提供 USB 扫描、配网、插件安装。订阅按 deviceId/sensorId/signalId 保留，取消订阅不删除设备。当前 FC 自动亮度只订阅可读取的 illuminance/lx；设备完整传感器由 FCS 展示。
-
-管理端绑定随机 loopback 端口，通过 URL fragment 传递会话 bearer，页面取走后移除 fragment；管理请求验证 Host/Origin 和 bearer，不开放 CORS。设备卡片合并同一 ID 的 USB/LAN，详情读取 sensors.list。USB 配网、设备插件及规则、恢复出厂集中在这里。网关脚本单独列出已安装配置；创建、验证与干运行继续使用 --script-* CLI。管理端关闭不停止 Gateway；会话服务器最长运行 8 小时。
-
-USB 重装选择明确的 COM 与 FCS `fcs.recovery/1` ZIP，先校验板型、容量、大小和 SHA-256，再检查实际芯片/4 MB Flash，持有串口互斥锁执行 erase-flash/write-flash/verify-flash。清除用户配置、插件及 Wi-Fi；不自动重试、不写 eFuse，失败可再次进入 BOOT 后重装。不需要 Thonny 或另装 Python，完整 Windows 包附带 esptool v5.1.0（上游 GPL 许可证和下载包 SHA 固定）。恢复包从 FCS 的 C3 frozen recovery firmware 构建产物获取，应用源码 ZIP 不可用于重装。
-
-SHA-256 用于完整性检查，不是发布者签名；只安装可信来源的恢复包。重装验证通过不等于传感器实机功能验收。管理端当前为 Windows 本机 USB Gateway；Linux/Docker host 继续使用既有只读网络接口，此变更不开放远程写入或跨主机刷写。
-
-### Standalone manager and recovery
-
-Run `FluentControl.FcsGateway.exe --manage` for the local device dashboard. FC only subscribes; the Gateway owns discovery, USB configuration, plugins and recovery. Recovery requires an explicitly selected COM port and erase confirmation. Use the complete Windows package (bundled esptool) and a trusted FCS frozen recovery ZIP. All user data is erased. No eFuses are burned; physical BOOT recovery remains available. Linux/Docker read-only hosting is unchanged. Actual C3 flashing and sensor acceptance remain separate from automated checks.
-
-
-## 身份验证恢复（替代上文无标识的早期重装流程）
-
-恢复现在仅接受 `fcs.recovery/2`，并要求制造时通过专用 Thonny 固件及初始化脚本写入 FCSID001 标识。COM、USB VID/PID、ESP32-C3 和 4 MB 都不是 FCS 身份证明。管理页面先“验证 FCS 设备”，匹配板型和芯片 MAC 后才启用重装；后台同样验证，不依赖按钮保护。程序损坏可用 BOOT 模式读取标识，不依赖旧电脑登记。
-
-恢复工具是打包的 `esptool/fcs-recovery.exe`：同一物理连接内读标识、验证、擦除、写入及读回，无重连重试。固定 4 KB 身份区不进入擦除范围，固件分区表也必须保留它。无强制重装未知设备入口。首次制作、标识完全丢失需维护者用 Thonny 首装。说明见 FCS 仓库 `docs/c3-install-recovery.md`。旧构建不具备这些保护，应使用本次新构建。
-
-Identity-gated recovery requires a manufacturing marker bound to the factory MAC and the exact board. The bundled worker validates and flashes over one physical connection, preserves the reserved 4 KiB sector, and refuses unknown devices. First-time enrollment is a separate, explicit Thonny workflow. This prevents accidental flashing, not deliberate forgery. Real hardware acceptance is pending.
-
-## 2026-10-29：统一 Windows/Linux 管理体验（开发版）
-
-两端嵌入同一份 manager.html/js，通过共享 FcsManagement 的 manager.capabilities 与脚本清单报告实际能力。Linux 新增带独立 manager.token 的管理登录、主动 LAN 发现、设备登记增改/移除；配置原子保存并即时生效。既有 gateway.token 保持 FC/HA 只读；Linux 不开放 USB、设备写入或刷写。FC 管理入口跟随当前网关，远程只打开验证后的根 URL，不传递读取令牌。操作与反向代理 Origin 设置见 [宿主说明](fcs-gateway-host.md)。
-
-验证包括宿主自检、真实 HTTP 权限/来源/配置持久化边界和两端共用页面回归；Windows 安装包与 Linux x64/arm64 CI 单独核对，实体 C3/NAS/Pi 仍须实测。CH552 保留旧内容，不扩展能力。
-
-
-## OPC UA 开发预览 / OPC UA preview
-
-已加入可选独立适配器：只读目录、类型化信号订阅、证书信任与一级 Gateway 挂载；C3 协议不变，不自动共享或上传云。尚未捆绑到 FC 安装包，配置、启动及验收范围见 [OPC UA 指南](fcs-opcua.md)。
-
-An optional sidecar adds read-only browsing, typed subscriptions, certificate trust and one-hop Gateway mounts. C3 remains unchanged; exports are explicit and cloud upload stays independent. This preview is not bundled in FC installers; see the guide for setup and validation limits.
+Hardware testing is still required for USB, reconnects, resale, real wake-ups and always-on NAS or Raspberry Pi operation.

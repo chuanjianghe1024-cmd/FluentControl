@@ -23,7 +23,7 @@
 
 源码与打包器在 FCS 仓库 `plugins/wol` 和 `scripts/build_plugin.py`。入口 `run(ctx, arguments)`；`ctx.settings` 为配置，`ctx.sample` 为规则样本（手动为 None）。`ctx.emit(data)` 需 `events.emit`；仅保留最近 16 条 RAM 事件。权限约束 SDK，**MicroPython 插件不是安全沙箱**，只能安装可信代码；不支持 MPY、native、额外模块或插件市场。
 
-所有下列操作当前仅 USB：
+实际 C3 请先按[设备归属与授权](fcs-ownership.md)认领，在持有机主凭据的 Windows Gateway 上执行以下 USB 操作。
 
 | 操作 | 参数 / 行为 |
 |---|---|
@@ -61,6 +61,19 @@
 ```
 
 创建不会覆盖现有文件，初始 `enabled=false`。编辑 `inputs` 中设备/传感器/信号 ID 和 `targets.desktop` 的实际 MAC/广播地址。测试输入例如 `{"desk":{"value":500},"clock":{"utcHour":10,"utcMinute":0}}`。测试只输出动作意图，**不会发送 WoL 或 HTTP**。
+
+脚本以真实 C3 作为输入时，每个 `inputs[]` 项都要填入当前 Gateway 的两个授权标识。下面三个 ID 仅作占位。其他设备省略 `ownershipId` 和 `readerId`。模拟测试只验证脚本逻辑，无法验证实物授权。
+
+```json
+{
+  "name": "desk", "deviceId": "c3-bh1750-0123456789ab",
+  "sensorId": "ambient-01", "signalId": "illuminance",
+  "ownershipId": "11111111111111111111111111111111",
+  "readerId": "22222222222222222222222222222222"
+}
+```
+
+运行时，所有 C3 输入都必须匹配归属与读取者并允许存储。HTTPS 动作要求每路 C3 输入均有上传权限，WoL 动作要求每路 C3 输入均有机主控制权限。更换读取者后重新核对动作、目标和授权。不要把 `ownerKey`、`readKey` 放入脚本。
 
 验证和测试通过后，将文件保存至 `%LOCALAPPDATA%\FluentControl\GatewayScripts`（可由 `FCS_SCRIPTS` 覆盖），显式改 `enabled=true`；FC 或 `FluentControl.FcsGateway.exe --serve` 需运行。Linux 为 `FCS_DATA/scripts`，容器默认 `/data/scripts`。修改文件后自动重载，不重放旧动作。`execution-status.json` 仅保存最近一次执行状态，不含凭据。
 
