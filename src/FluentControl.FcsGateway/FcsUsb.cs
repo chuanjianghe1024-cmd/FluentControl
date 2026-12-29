@@ -57,11 +57,16 @@ internal sealed class FcsUsb : IDisposable
         try { port.Open(); port.DiscardInBuffer(); return port; }
         catch { port.Dispose(); throw; }
     }
-    private static JsonElement Exchange(SerialPort port, string command, CancellationToken ct, string? payload = null)
+    private static JsonElement Exchange(SerialPort port, string command, CancellationToken ct, string? payload = null, FcsAccess? access = null)
     {
         ct.ThrowIfCancellationRequested();
         var token = Guid.NewGuid().ToString("N");
         if (payload is not null && Encoding.UTF8.GetByteCount(payload) > 2100) throw new InvalidDataException("USB request too large.");
+        if (access != null)
+        {
+            var hello = Exchange(port, "CHALLENGE", ct);
+            payload = access.UsbPayload(hello, token, command, payload ?? "");
+        }
         port.Write(command + " " + token + (payload is null ? "" : " " + payload) + "\n");
         var timer = Stopwatch.StartNew();
         var buffer = new List<byte>();
@@ -138,6 +143,8 @@ internal sealed class FcsUsb : IDisposable
         {
             return await Task.Run(() =>
             {
+                var access = FcsAccess.Load(FcsAdapters.WindowsDirectory, deviceId, usb: true);
+                bool attempted = false;
                 foreach (var candidate in ResolvePorts(selection, deviceId))
                 {
                     cancel.ThrowIfCancellationRequested();
@@ -147,12 +154,13 @@ internal sealed class FcsUsb : IDisposable
                         var hello = Exchange(port, "PING", cancel);
                         if (Handshake(hello) != deviceId || hello.GetProperty("management").GetString() != "fc-device/1") continue;
                         known[deviceId] = candidate;
-                        var result = Exchange(port, "FC", cancel, payload);
+                        attempted = access != null;
+                        var result = Exchange(port, "FC", cancel, payload, access);
                         if (Identity(result) != deviceId || !result.GetProperty("ok").GetBoolean())
                             throw new InvalidDataException("Device rejected USB command.");
                         return new UsbManagedReply(result, candidate);
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidDataException or JsonException or InvalidOperationException or KeyNotFoundException) { }
+                    catch (Exception ex) when (!attempted && ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidDataException or JsonException or InvalidOperationException or KeyNotFoundException) { }
                 }
                 throw new IOException("USB management device unavailable.");
             }, cancel);
@@ -168,6 +176,7 @@ internal sealed class FcsUsb : IDisposable
         {
             return await Task.Run(() =>
             {
+                var access = FcsAccess.Load(FcsAdapters.WindowsDirectory, deviceId, usb: true);
                 foreach (var candidate in ResolvePorts(selection, deviceId))
                 {
                     cancel.ThrowIfCancellationRequested();
@@ -177,17 +186,17 @@ internal sealed class FcsUsb : IDisposable
                         var hello = Exchange(port, "PING", cancel);
                         if (Handshake(hello) != deviceId) continue;
                         FcsDeviceCapabilities model;
-                        if (hello.TryGetProperty("operations", out var ops) &&
+                        if (access != null || hello.TryGetProperty("operations", out var ops) &&
                             ops.EnumerateArray().Any(op => op.GetString() == "sensors.list"))
                         {
                             // A generic C3 can legitimately have an empty flat PING
                             // signal list. Use its actual bindings on this same port.
                             var info = FcsNode.Validate(Exchange(port, "FC", cancel,
-                                "{\"operation\":\"node.info\",\"arguments\":{}}"), deviceId);
+                                "{\"operation\":\"node.info\",\"arguments\":{}}", access), deviceId);
                             var catalog = FcsNode.Validate(Exchange(port, "FC", cancel,
-                                "{\"operation\":\"operations.list\",\"arguments\":{}}"), deviceId);
+                                "{\"operation\":\"operations.list\",\"arguments\":{}}", access), deviceId);
                             FcsNode.Require(catalog, "sensors.list", "usb");
-                            var inventory = Exchange(port, "FC", cancel, "{\"operation\":\"sensors.list\",\"arguments\":{}}");
+                            var inventory = Exchange(port, "FC", cancel, "{\"operation\":\"sensors.list\",\"arguments\":{}}", access);
                             model = FcsSignalCatalog.ParseUsbNode(info, inventory, deviceId);
                         }
                         else model = FcsSignalCatalog.ParseUsb(hello, deviceId);
@@ -211,6 +220,7 @@ internal sealed class FcsUsb : IDisposable
         {
             return await Task.Run(() =>
             {
+                var access = FcsAccess.Load(FcsAdapters.WindowsDirectory, deviceId, usb: true);
                 foreach (var candidate in ResolvePorts(selection, deviceId))
                 {
                     cancel.ThrowIfCancellationRequested();
@@ -218,7 +228,7 @@ internal sealed class FcsUsb : IDisposable
                     {
                         using var port = Open(candidate);
                         if (Handshake(Exchange(port, "PING", cancel)) != deviceId) continue;
-                        var frame = Exchange(port, "READ", cancel);
+                        var frame = Exchange(port, "READ", cancel, access: access);
                         if (Identity(frame) != deviceId || !frame.GetProperty("valid").GetBoolean() ||
                             !frame.GetProperty("lux").TryGetDouble(out var lux) || !double.IsFinite(lux) || lux < 0 || lux > 200000)
                             throw new InvalidDataException("Invalid USB light sample.");
@@ -243,6 +253,7 @@ internal sealed class FcsUsb : IDisposable
         {
             return await Task.Run(() =>
             {
+                var access = FcsAccess.Load(FcsAdapters.WindowsDirectory, deviceId, usb: true);
                 foreach (var candidate in ResolvePorts(selection, deviceId))
                 {
                     SerialPort port;
@@ -251,20 +262,28 @@ internal sealed class FcsUsb : IDisposable
                     using (port)
                     {
                         JsonElement hello;
-                        try { hello = Exchange(port, "FC", cancel, "{\"operation\":\"node.info\",\"arguments\":{}}"); }
+                        try
+                        {
+                            if (access != null && Handshake(Exchange(port, "PING", cancel)) != deviceId) continue;
+                            hello = Exchange(port, "FC", cancel, "{\"operation\":\"node.info\",\"arguments\":{}}", access);
+                        }
                         catch (Exception ex) when (ex is IOException or TimeoutException) { continue; }
                         if (!hello.TryGetProperty("deviceId", out var id) || id.GetString() != deviceId) continue;
                         if (!FcsNode.Validate(hello, deviceId).GetProperty("ok").GetBoolean())
                             throw new InvalidDataException("USB node identity check failed.");
                         var catalog = FcsNode.Validate(Exchange(port, "FC", cancel,
-                            "{\"operation\":\"operations.list\",\"arguments\":{}}"), deviceId);
+                            "{\"operation\":\"operations.list\",\"arguments\":{}}", access), deviceId);
                         FcsNode.Require(catalog, operation, "usb");
                         known[deviceId] = candidate;
                         if (operation == "operations.list") return new UsbManagedReply(catalog, candidate);
                         if (operation == "node.info") return new UsbManagedReply(hello, candidate);
                         // Once sent, never replay a write after timeout, disconnect or rejected reply.
                         var frame = FcsNode.Validate(Exchange(port, "FC", cancel,
-                            JsonSerializer.Serialize(new { operation, arguments })), deviceId);
+                            JsonSerializer.Serialize(new { operation, arguments }), access), deviceId);
+                        if (access != null && (access.Scope != FcsAccess.Current(FcsAdapters.WindowsDirectory, deviceId) ||
+                            operation == "data.read" && frame.GetProperty("ok").GetBoolean() &&
+                            frame.GetProperty("data").EnumerateArray().Any(row => row.GetProperty("valid").GetBoolean() && !access.Scope.Matches(row))))
+                            throw new InvalidDataException("Observation authorization changed.");
                         return new UsbManagedReply(frame, candidate);
                     }
                 }

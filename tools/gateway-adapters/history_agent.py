@@ -43,7 +43,8 @@ def check_settings(data):
     require(isinstance(data["streams"], list) and 1 <= len(data["streams"]) <= 16)
     names, keys = set(), set()
     for stream in data["streams"]:
-        fields(stream, (*store.KEYS, "name", "unit", "period"), ("cloud",))
+        fields(stream, (*store.KEYS, "name", "unit", "period"), ("cloud","ownershipId","readerId"))
+        cloud_link.require_access(stream)
         key = tuple(store.selector(stream).values())
         name = stream["name"]
         require(re.fullmatch("[a-z][a-z0-9_-]{0,31}", name) and name not in names and key not in keys)
@@ -65,6 +66,7 @@ def initialize(directory, args):
     config = dict(intervalMs=500, maxMiB=128, gateway=gateway,
                   streams=[dict(name="ambient", deviceId=args.device, sensorId="ambient-01",
                                 signalId="illuminance", unit="lx", period=60)])
+    cloud_link.pin_access(config["streams"][0],args)
     check_settings(config)
     directory.mkdir(mode=0o700)
     cloud_link.private_write(directory / CONFIG, json.dumps(config, indent=2).encode())
@@ -118,8 +120,13 @@ def destination(stream):
     target = stream["cloud"]
     link = cloud_link.Link(Path(target["directory"]))
     require(link.id == target["linkId"] and link.device == stream["deviceId"])
+    if cloud_link.is_c3(stream["deviceId"]):
+        cloud_link.require_access(stream)
+        require(all(stream[k]==link.cfg.get(k) for k in ("ownershipId","readerId")))
     link.activate(archive=True)
     binding = [link.id, link.owner, link.key_hash, link.origin, link.context["tokenHash"]]
+    if cloud_link.is_c3(stream["deviceId"]):
+        binding.extend((stream["ownershipId"],stream["readerId"]))
     scope = hashlib.sha256(json.dumps(binding).encode()).hexdigest()
     return link, scope
 
@@ -131,11 +138,15 @@ def collect(db, rows, streams, scopes, now_ms, elapsed_ms):
         for stream, row in zip(streams, rows):
             name = stream["name"]
             try:
+                cloud_link.authorize(stream,row,False)
                 sample = store.observed(stream, row, now_ms, elapsed_ms)
             except FAILURES:
                 db.execute("UPDATE streams SET missed=missed+1 WHERE name=?", (name,))
                 continue
-            saved += store.add(db, stream, sample, scopes.get(name))
+            scope = scopes.get(name)
+            if cloud_link.is_c3(stream["deviceId"]) and row.get("uploadAllowed") is not True:
+                scope = None
+            saved += store.add(db, stream, sample, scope)
     return saved
 
 
@@ -307,6 +318,8 @@ def main():
         p.add_argument("directory", type=Path)
         if name == "init":
             p.add_argument("--device", required=True)
+            p.add_argument("--ownership-id")
+            p.add_argument("--reader-id")
             p.add_argument("--token-file", type=Path, required=os.name != "nt")
             p.add_argument("--url", default="http://127.0.0.1:8767/rpc")
         if name == "read":
@@ -320,6 +333,11 @@ def main():
         return run(args.directory, settings(args.directory))
     cloud_link.private_file(args.directory, directory=True)
     with closing(store.database(args.directory, readonly=True)) as db:
+        if args.action=="read":
+            configured=[s for s in settings(args.directory)["streams"] if s["name"]==args.stream]
+            require(len(configured)==1)
+            require(db.execute("SELECT binding FROM streams WHERE name=?", (args.stream,)).fetchone()[0]
+                    == store.binding_for(configured[0]))
         rows = store.report(db) if args.action == "status" else store.report(
             db, args.stream, args.period, args.limit)
         print(json.dumps(rows, allow_nan=False))

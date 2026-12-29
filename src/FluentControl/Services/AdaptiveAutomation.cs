@@ -11,6 +11,27 @@ public sealed class LightSourceSubscription
     public string DeviceId { get; set; } = "";
     public string SensorId { get; set; } = "ambient-01";
     public string SignalId { get; set; } = "illuminance";
+    // Local consent pins. Never import an old subscription for a replacement owner.
+    public string? OwnershipId { get; set; }
+    public string? ReaderId { get; set; }
+    [JsonIgnore] public bool RequiresAuthorization => DeviceId is { Length: 22 } &&
+        DeviceId.StartsWith("c3-bh1750-", StringComparison.Ordinal) &&
+        DeviceId[10..].All(c => c is >= 'a' and <= 'f' or >= '0' and <= '9');
+
+    public bool AuthorizeObservation(JsonElement sample, bool select = false)
+    {
+        if (!RequiresAuthorization) return true;
+        var ownership = sample.GetProperty("ownershipId").GetString();
+        var reader = sample.GetProperty("readerId").GetString();
+        var storage = sample.GetProperty("storageAllowed").GetBoolean();
+        static bool Valid(string? value) => value is { Length: 32 } &&
+            value.All(c => c is >= 'a' and <= 'f' or >= '0' and <= '9');
+        if (!Valid(ownership) || !Valid(reader)) throw new InvalidDataException("This device needs pairing.");
+        if (select && OwnershipId == null && ReaderId == null) { OwnershipId = ownership; ReaderId = reader; }
+        if (OwnershipId != ownership || ReaderId != reader)
+            throw new InvalidDataException("Device authorization has changed. Select it again in FCS.");
+        return storage;
+    }
     public bool SignedDevice { get; set; }
     public int PollMilliseconds { get; set; } = 1000;
     public override string ToString() => Name;
@@ -24,6 +45,7 @@ public sealed class LightSample
     public double? Lux { get; set; }
     public bool Valid { get; set; }
     public bool Simulated { get; set; }
+    [JsonIgnore] public bool StorageAllowed { get; set; } = true;
 }
 public static class LightFeed
 {

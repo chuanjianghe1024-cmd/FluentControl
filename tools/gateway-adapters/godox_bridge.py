@@ -4,6 +4,7 @@ import contextlib
 import re
 import secrets
 from terminal_usb import UsbLink, SetupError, check, matches
+from ownership_usb import C3, directory, signed_request
 
 MODELS = {"c3": "fcs-c3-supermini", "s3": "esp32-s3-box-3"}
 DEVICE = r"(?:c3-bh1750|s3)-[a-f0-9]{12}"
@@ -26,6 +27,11 @@ def fail(code):
 
 class LightNode(UsbLink):
     device_pattern = DEVICE
+    def request(self, operation, **arguments):
+        if matches(self.device,C3) and (directory()/(self.device+".json")).exists():
+            return signed_request(self, operation, arguments)
+        return super().request(operation, **arguments)
+
     reply_limit = 32768  # Full C3 operations.list includes plugin and module descriptors.
 
     def rejected(self, reply):

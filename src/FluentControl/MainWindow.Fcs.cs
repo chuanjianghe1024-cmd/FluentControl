@@ -79,7 +79,7 @@ public sealed partial class MainWindow
                                 if (found.ValueKind != System.Text.Json.JsonValueKind.Object) throw new InvalidDataException();
                                 var source = new LightSourceSubscription { Name = d.DeviceId, DeviceId = d.DeviceId,
                                     Url = "fc-usb://auto", SensorId = found.GetProperty("id").GetString()!, SignalId = "illuminance" };
-                                await FcsGatewayClient.ReadAutoAsync(source, sensorLifetime.Token);
+                                await FcsGatewayClient.ReadAutoAsync(source, sensorLifetime.Token, select: true);
                                 if (closed || revision != lightSourceListRevision || check.XamlRoot is null) return;
                                 if (!state.Settings.Adaptive.LightSources.Any(s => s.DeviceId == d.DeviceId)) AddSensorSubscription(source);
                             }

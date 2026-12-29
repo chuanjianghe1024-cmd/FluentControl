@@ -22,7 +22,8 @@ def row(offset=100, seq=1, value=2, **kwargs):
     stamp = dt.datetime.fromtimestamp(START, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     return dict(dict(deviceId=DEVICE, sensorId="ambient-01", signalId="illuminance", unit="lx",
         fresh=True, valid=True, status="ready", sampleAgeMilliseconds=1000-offset,
-        maxAgeMilliseconds=5000, sequence=seq, uptimeMs=100*seq, sourceBootId="a"*32,
+        maxAgeMilliseconds=5000, sequence=seq, uptimeMs=100*seq, sourceBootId="a"*32, ownershipId="7"*32, readerId="8"*32,
+        storageAllowed=True, uploadAllowed=True,
         valueType="number", value=value, receivedAtUtc=stamp+".9500001Z",
         observedAtMs=MS+offset, clock="synced"), **kwargs)
 
@@ -36,7 +37,7 @@ class Journal(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.path = Path(root.name) / "private"
-        agent.initialize(self.path, SimpleNamespace(device=DEVICE, url="http://127.0.0.1:8767/rpc",
+        agent.initialize(self.path, SimpleNamespace(device=DEVICE, ownership_id="7"*32, reader_id="8"*32, url="http://127.0.0.1:8767/rpc",
                                                  token_file=self.path.parent/"gateway.token"))
         self.cfg = agent.settings(self.path)
         self.s = self.cfg["streams"][0]
@@ -91,6 +92,16 @@ class Journal(unittest.TestCase):
         for k in ("observedAtMs", "clock", "sourceBootId"):
             del old[k]
         self.assertEqual(store.observed(self.s, old, MS+1000), (MS+100, 1, 100, 2, "estimated", None))
+
+    def test_repeated_hardware_id_does_not_cross_owners_or_readers(self):
+        for edited in (dict(ownershipId="9"*32),dict(readerId="9"*32),dict(storageAllowed=False),
+                       dict(ownershipId=None, readerId=None)):
+            self.assertEqual(self.collect(row(**edited)),0)
+        self.assertEqual(self.collect(row(uploadAllowed=False)),1)
+        self.assertEqual(self.status()["pending"],0)
+        self.assertEqual(self.status()["raw"],1)
+        with self.assertRaises(ValueError):
+            agent.prepare(self.db,[dict(self.s, ownershipId="9"*32)],{},START)
 
     def test_invalid_sample_does_not_stop_collection(self):
         for prop in [dict(fresh=False), dict(value=float("nan")), dict(receivedAtUtc=None),

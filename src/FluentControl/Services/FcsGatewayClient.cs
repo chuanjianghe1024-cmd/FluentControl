@@ -128,21 +128,31 @@ public static class FcsGatewayClient
     // Reads by immutable device ID; prefers current USB then verified public LAN
     // endpoint from the Gateway registry. This enables charger-powered C3 fallback
     // without rewriting the subscription identity or fabricating sample timestamps.
-    public static async Task<LightSample> ReadAutoAsync(LightSourceSubscription source, CancellationToken cancellation)
+    public static async Task CheckHistoryAsync(LightSourceSubscription source, CancellationToken cancellation)
+    {
+        if (!source.RequiresAuthorization) return;
+        using var list = await QueryAsync("list", cancellation);
+        var device = list.RootElement.GetProperty("devices").EnumerateArray().Single(
+            item => item.GetProperty("deviceId").GetString() == source.DeviceId);
+        if (!source.AuthorizeObservation(device)) throw new InvalidDataException("Read-only device session.");
+    }
+
+    public static async Task<LightSample> ReadAutoAsync(LightSourceSubscription source, CancellationToken cancellation, bool select = false)
     {
         if (!LocalLightProtocol.IsLocal(source.Url) || string.IsNullOrWhiteSpace(source.DeviceId))
             throw new InvalidDataException("Expected a bound USB sensor identity.");
-        var port = LocalLightProtocol.PortFor(source.Url);
-        return await ReadDeviceAsync(source.DeviceId, port, source.SensorId, source.SignalId, cancellation);
+        _ = LocalLightProtocol.PortFor(source.Url);
+        return await ReadDeviceAsync(source, cancellation, select);
     }
     public static Task<LightSample> ReadLanAutoAsync(LightSourceSubscription source, CancellationToken cancellation)
     {
         if (!NetworkSignalSensor.IsPublicLightEndpoint(source.Url) || string.IsNullOrWhiteSpace(source.DeviceId))
             throw new InvalidDataException("Expected a public FCS source.");
-        return ReadDeviceAsync(source.DeviceId, "AUTO", source.SensorId, source.SignalId, cancellation);
+        return ReadDeviceAsync(source, cancellation, false);
     }
-    private static async Task<LightSample> ReadDeviceAsync(string id, string port, string sensorId, string signalId, CancellationToken cancellation)
+    private static async Task<LightSample> ReadDeviceAsync(LightSourceSubscription source, CancellationToken cancellation, bool select)
     {
+        var (id, sensorId, signalId) = (source.DeviceId, source.SensorId, source.SignalId);
         if (signalId != "illuminance") throw new InvalidDataException("Only illuminance drives brightness.");
         var requestedAt = Stopwatch.GetTimestamp();
         using var reply = await QueryAsync("subscriptions.read", cancellation, arguments: new {
@@ -167,6 +177,6 @@ public static class FcsGatewayClient
         var lux = value.GetProperty("value").GetDouble();
         if (!double.IsFinite(lux) || lux < 0 || lux > 200000) throw new InvalidDataException("Invalid lux.");
         return new LightSample { Format = "fluentcontrol.light-sample", Version = 1, SourceId = id,
-            Timestamp = timestamp, Lux = lux, Valid = true };
+            Timestamp = timestamp, Lux = lux, Valid = true, StorageAllowed = source.AuthorizeObservation(value, select) };
     }
 }

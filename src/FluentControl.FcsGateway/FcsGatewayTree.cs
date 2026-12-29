@@ -14,7 +14,8 @@ internal sealed class FcsGatewayTree
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
-    private sealed record Label(string Kind, string Id, string Name, string Location);
+    private sealed record Label(string Kind, string Id, string Name, string Location,
+        string? OwnershipId = null, string? ReaderId = null);
     private readonly object gate = new();
     private readonly string directory, platform, labelsFile;
     private readonly string? gatewayId;
@@ -94,7 +95,15 @@ internal sealed class FcsGatewayTree
     {
         if (gatewayId == null || arguments.ValueKind != JsonValueKind.Object || arguments.EnumerateObject().Count() != 4)
             throw new InvalidDataException("Invalid label arguments.");
+        if (arguments.EnumerateObject().Any(p => p.Name is not ("kind" or "id" or "name" or "location")))
+            throw new InvalidDataException("Invalid label arguments.");
         var label = Validate(JsonSerializer.Deserialize<Label>(arguments, Json));
+        if (label.Kind == "device" && FcsAccess.Protected(label.Id))
+        {
+            var scope = FcsAccess.Current(directory, label.Id);
+            if (scope?.StorageAllowed != true) throw new InvalidDataException("Pair the device first.");
+            label = label with { OwnershipId = scope.OwnershipId, ReaderId = scope.ReaderId };
+        }
         var key = (label.Kind, label.Id);
         var clear = label.Name.Length == 0 && label.Location.Length == 0;
         lock (gate)
@@ -249,7 +258,15 @@ internal sealed class FcsGatewayTree
         foreach (var item in rows)
         {
             var row = item!.AsObject();
-            var label = labels.GetValueOrDefault(("device", row["deviceId"]!.GetValue<string>()));
+            var id = row["deviceId"]!.GetValue<string>();
+            var label = labels.GetValueOrDefault(("device", id));
+            var scope = FcsAccess.Current(directory, id);
+            if (FcsAccess.Protected(id) && (scope?.StorageAllowed != true ||
+                scope.OwnershipId != label?.OwnershipId || scope.ReaderId != label?.ReaderId)) label = null;
+            row["ownershipId"] = scope?.OwnershipId;
+            row["readerId"] = scope?.ReaderId;
+            row["uploadAllowed"] = scope?.UploadAllowed ?? false;
+            row["storageAllowed"] = scope?.StorageAllowed ?? !FcsAccess.Protected(id);
             row["name"] = label?.Name ?? "";
             row["location"] = label?.Location ?? "";
             if (row["status"]!.GetValue<string>() == "online") online++;

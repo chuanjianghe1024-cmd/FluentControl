@@ -5,14 +5,15 @@ using System.Text.Json;
 
 // One live subscription core for FC, scripts and protocol exporters. Acquisition
 // is shared by device; transport-specific readers never own freshness policy.
-internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<JsonElement>> read)
+internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<JsonElement>> read,
+    Func<string, FcsScope?>? currentScope = null)
 {
     internal sealed record Key(string DeviceId, string SensorId, string SignalId)
     {
         public string Id => DeviceId + "/" + SensorId + "/" + SignalId;
     }
     private sealed record Observation(JsonElement Value, string ValueType, string Unit, long Sequence, long UptimeMs,
-        DateTimeOffset ReceivedAtUtc, long ReceivedTicks, double InitialAge, int MaximumAge, string Transport, long ObservedAtMs, string Clock, string? SourceBoot);
+        DateTimeOffset ReceivedAtUtc, long ReceivedTicks, double InitialAge, int MaximumAge, string Transport, long ObservedAtMs, string Clock, string? SourceBoot, FcsScope? Scope);
     private sealed class Entry(Key key)
     {
         public readonly Key Key = key;
@@ -93,7 +94,11 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
     private object Snapshot(Entry entry)
     {
         var s = entry.Sample; var valid = entry.Status == "ready";
+        if (!valid && FcsAccess.Protected(entry.Key.DeviceId)) s = null;
+        var scope = valid ? s?.Scope : null;
         return new { deviceId = entry.Key.DeviceId, sensorId = entry.Key.SensorId, signalId = entry.Key.SignalId,
+            ownershipId = scope?.OwnershipId, readerId = scope?.ReaderId, uploadAllowed = scope?.UploadAllowed ?? false,
+            storageAllowed = scope?.StorageAllowed ?? !FcsAccess.Protected(entry.Key.DeviceId),
             valueType = s?.ValueType, unit = s?.Unit, value = valid ? (object?)s!.Value : null, valid, fresh = valid,
             status = entry.Status, sequence = s?.Sequence ?? 0, uptimeMs = s?.UptimeMs ?? 0,
             observedAtMs = s?.ObservedAtMs, clock = s?.Clock, sourceBootId = s?.SourceBoot,
@@ -134,7 +139,18 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
             cancel.ThrowIfCancellationRequested(); Task changed; int remaining;
             lock (gate)
             {
-                foreach (var key in keys) Expire(entries[key.Id]);
+                foreach (var key in keys)
+                {
+                    var entry = entries[key.Id];
+                    // Protect a cached observation even during the inter-poll gap
+                    // if the authorization has just been replaced or removed.
+                    if (entry.Sample?.Scope is { } scope && currentScope?.Invoke(key.DeviceId) != scope)
+                    {
+                        entry.Sample = null;
+                        Status(entry, "unavailable");
+                    }
+                    Expire(entry);
+                }
                 var current = Cursor(keys);
                 remaining = wait - (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                 // First request waits for initial collection (up to its deadline).
@@ -157,6 +173,11 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         var sample = response.GetProperty("samples")[0];
         if (!sample.GetProperty("valid").GetBoolean() || sample.GetProperty("sampleAgeMilliseconds").GetInt32() > 5000)
             throw new IOException("Script input unavailable or too old.");
+        // An existing script must never silently follow the same board to a new owner.
+        if (FcsAccess.Protected(key.deviceId!) && (!sample.GetProperty("storageAllowed").GetBoolean() ||
+            !input.TryGetProperty("ownershipId", out var owner) || owner.GetString() != String(sample, "ownershipId") ||
+            !input.TryGetProperty("readerId", out var reader) || reader.GetString() != String(sample, "readerId")))
+            throw new InvalidDataException("Script input needs a matching device authorization.");
         return JsonSerializer.SerializeToElement(new { protocol = "fcs-node/2", deviceId = key.deviceId, ok = true, data = response.GetProperty("samples") });
     }
     private static string String(JsonElement item, string name) => item.GetProperty(name).GetString() ?? throw new InvalidDataException("Missing sample field.");
@@ -191,7 +212,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         return (observed, clock, boot);
     }
 
-    private void Apply(Entry entry, JsonElement envelope)
+    private void Apply(Entry entry, JsonElement envelope, FcsScope? scope)
     {
         if (String(envelope, "protocol") != "fcs-gateway/1") throw new InvalidDataException("Wrong Gateway envelope.");
         var frame = FcsNode.Validate(envelope.GetProperty("result"), entry.Key.DeviceId);
@@ -200,6 +221,8 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         if (matches.Length != 1) throw new InvalidDataException("Missing or duplicate signal.");
         var value = matches[0];
         if (!value.GetProperty("valid").GetBoolean()) { Status(entry, "unavailable"); return; }
+        if (FcsAccess.Protected(entry.Key.DeviceId) && (scope == null || !scope.Matches(value)))
+            throw new InvalidDataException("Observation authorization changed.");
         if (!value.GetProperty("fresh").GetBoolean()) { Status(entry, "stale"); return; }
         var type = String(value, "valueType"); var unit = String(value, "unit"); var scalar = value.GetProperty("value");
         if (unit.Length > 64 || !(type switch {
@@ -223,7 +246,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         var (observed, clock, boot) = ObservationTime(value, sequence, uptime, received, age);
         if (clock == "synced")
             age = Math.Max(age, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - observed);
-        if (entry.Sample is { } old && old.Sequence == sequence && old.UptimeMs == uptime && old.SourceBoot == boot)
+        if (entry.Sample is { } old && old.Sequence == sequence && old.UptimeMs == uptime && old.SourceBoot == boot && old.Scope == scope)
         {
             if (old.Value.GetRawText() != scalar.GetRawText() || old.Unit != unit || old.ValueType != type)
                 throw new InvalidDataException("Sample changed without a new sequence.");
@@ -233,7 +256,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         }
         else
         {
-            entry.Sample = new(scalar.Clone(), type, unit, sequence, uptime, received, Stopwatch.GetTimestamp(), age, maximum, transport, observed, clock, boot);
+            entry.Sample = new(scalar.Clone(), type, unit, sequence, uptime, received, Stopwatch.GetTimestamp(), age, maximum, transport, observed, clock, boot, scope);
             entry.Version = ++revision; Pulse();
         }
         Status(entry, Age(entry.Sample) <= entry.Sample.MaximumAge ? "ready" : "stale");
@@ -247,13 +270,17 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
             envelope = await read(device, deadline.Token);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or HttpRequestException or OperationCanceledException or InvalidOperationException or JsonException or KeyNotFoundException or TimeoutException or UnauthorizedAccessException or System.Net.Sockets.SocketException) { }
+        var scope = FcsAccess.Protected(device) ? currentScope?.Invoke(device) : null;
         lock (gate)
         {
             foreach (var entry in entries.Values.Where(e => e.Key.DeviceId == device))
             {
-                try { Apply(entry, envelope); }
+                try { Apply(entry, envelope, scope); }
                 catch (Exception e) when (e is InvalidDataException or InvalidOperationException or JsonException or KeyNotFoundException or FormatException or OverflowException)
-                { Status(entry, "unavailable"); }
+                {
+                    if (FcsAccess.Protected(device)) entry.Sample = null;
+                    Status(entry, "unavailable");
+                }
             }
         }
     }

@@ -169,6 +169,7 @@ public sealed partial class MainWindow
             newer.IsEnabled = older.IsEnabled = false;
             try
             {
+                await FcsGatewayClient.CheckHistoryAsync(source, sensorLifetime.Token);
                 var entries = await lightHistory.ReadPageAsync(source.Id, page);
                 chartEntries = entries;
                 DrawLightHistory(chart, chartEntries, source.PollMilliseconds);

@@ -10,6 +10,7 @@ internal static class HostChecks
     private static void Check(bool condition) { if (!condition) throw new InvalidOperationException("Host self-test failed."); }
     public static async Task RunAsync()
     {
+        await AccessChecks.RunAsync();
         var directory = Path.Combine(Path.GetTempPath(), "fcs-host-test-" + Guid.NewGuid()); Directory.CreateDirectory(directory);
         try
         {

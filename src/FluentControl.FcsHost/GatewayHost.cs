@@ -62,10 +62,21 @@ internal sealed class HostHistory
             while (bytes > MaxBytes || records.Count > 4096) bytes -= Encoding.UTF8.GetByteCount(records.Dequeue()) + 1;
         }
     }
-    public void Add(string id, DateTimeOffset received, JsonElement frame) =>
-        AddLine(JsonSerializer.Serialize(new { deviceId = id, receivedAtUtc = received, frame }));
-    public JsonElement[] Read(string id) { lock (gate) return records.Select(line => JsonSerializer.Deserialize<JsonElement>(line))
-        .Where(r => r.GetProperty("deviceId").GetString() == id).TakeLast(64).ToArray(); }
+    public void Add(string id, DateTimeOffset received, JsonElement frame, FcsScope? scope = null)
+    {
+        if (FcsAccess.Protected(id) && scope?.StorageAllowed != true) return;
+        AddLine(JsonSerializer.Serialize(new { deviceId = id, receivedAtUtc = received, frame,
+            ownershipId = scope?.OwnershipId, readerId = scope?.ReaderId }));
+    }
+    public JsonElement[] Read(string id, FcsScope? scope = null)
+    {
+        if (FcsAccess.Protected(id) && scope?.StorageAllowed != true) return [];
+        lock (gate) return records.Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Where(r => r.GetProperty("deviceId").GetString() == id && (scope == null ||
+                r.TryGetProperty("ownershipId", out var o) && o.ValueKind == JsonValueKind.String && o.GetString() == scope.OwnershipId &&
+                r.TryGetProperty("readerId", out var g) && g.ValueKind == JsonValueKind.String && g.GetString() == scope.ReaderId))
+            .TakeLast(64).ToArray();
+    }
     public void Flush()
     {
         lock (gate)
@@ -82,13 +93,13 @@ internal sealed class HostHistory
     }
 }
 
-internal sealed record HostSample(JsonElement Frame, DateTimeOffset ReceivedAtUtc, long ReceivedTicks);
+internal sealed record HostSample(JsonElement Frame, DateTimeOffset ReceivedAtUtc, long ReceivedTicks,
+    FcsScope? Scope, IReadOnlyDictionary<string, JsonElement> Metadata);
 internal sealed class GatewayHost : IDisposable
 {
     private sealed class State(HostNode node)
     {
         public readonly HostNode Node = node;
-        public readonly ConcurrentDictionary<string, JsonElement> Metadata = new();
         public HostSample? Latest;
         public bool Failed = true;
         public int ReadingGateway;
@@ -96,7 +107,7 @@ internal sealed class GatewayHost : IDisposable
     private readonly ConcurrentDictionary<string, State> nodes = new(StringComparer.Ordinal);
     private readonly HttpClient client;
     private HostConfig config;
-    private readonly string configPath;
+    private readonly string configPath, dataDirectory;
     private readonly object configurationGate = new();
     private readonly SemaphoreSlim discoveryGate = new(1, 1);
     public readonly HostHistory History;
@@ -107,13 +118,15 @@ internal sealed class GatewayHost : IDisposable
     public GatewayHost(HostConfig config, string directory, HttpMessageHandler? handler = null)
     {
         config.Validate(); this.config = config; configPath = Path.Combine(directory, "nodes.json");
+        dataDirectory = directory;
         client = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(3) };
         foreach (var node in config.Nodes) nodes[node.DeviceId] = new State(node);
         History = new(directory);
         Tree = new(directory, "linux-host");
         Adapters = new(directory);
-        Subscriptions = new((id, cancel) => Task.FromResult(JsonSerializer.SerializeToElement(Node(id, "data.read", default))));
+        Subscriptions = new((id, cancel) => Task.FromResult(JsonSerializer.SerializeToElement(Node(id, "data.read", default))),
+            id => FcsAccess.Current(dataDirectory, id));
         Adapters.Changed += Subscriptions.Notify;
     }
     public static async Task<JsonElement> ReadJsonAsync(Stream stream, int maximum, CancellationToken cancel)
@@ -124,13 +137,10 @@ internal sealed class GatewayHost : IDisposable
         using var doc = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 20 });
         return doc.RootElement.Clone();
     }
-    private async Task<JsonElement> ReadAsync(HostNode node, string op, CancellationToken cancel)
+    private async Task<JsonElement> ReadAsync(HostNode node, string op, FcsAccess? access, CancellationToken cancel)
     {
-        using var response = await client.GetAsync($"http://{node.Ip}:8766{FcsNode.Routes[op]}" +
-            (op == "data.read" ? "?mode=fresh" : ""), HttpCompletionOption.ResponseHeadersRead, cancel);
-        response.EnsureSuccessStatusCode();
-        await using var body = await response.Content.ReadAsStreamAsync(cancel);
-        var frame = FcsNode.Validate(await ReadJsonAsync(body, 65536, cancel), node.DeviceId);
+        var path = FcsNode.Routes[op] + (op == "data.read" ? "?mode=fresh" : "");
+        var frame = FcsNode.Validate(await FcsAccess.GetAsync(client, node.Ip, node.DeviceId, path, access, cancel), node.DeviceId);
         if (!frame.GetProperty("ok").GetBoolean()) throw new InvalidDataException("Node operation failed.");
         return frame;
     }
@@ -139,20 +149,29 @@ internal sealed class GatewayHost : IDisposable
         try
         {
             // Identity and available operations are rechecked on every collection.
-            var info = await ReadAsync(state.Node, "node.info", cancel);
-            var operations = await ReadAsync(state.Node, "operations.list", cancel);
+            var id = state.Node.DeviceId;
+            var access = FcsAccess.Load(dataDirectory, id);
+            var metadata = new Dictionary<string, JsonElement>();
+            var info = await ReadAsync(state.Node, "node.info", access, cancel);
+            var operations = await ReadAsync(state.Node, "operations.list", access, cancel);
             FcsNode.Require(operations, "data.read", "lan");
             foreach (var op in new[] { "sensors.list", "sampling.get" })
             {
                 FcsNode.Require(operations, op, "lan");
-                state.Metadata[op] = await ReadAsync(state.Node, op, cancel);
+                metadata[op] = await ReadAsync(state.Node, op, access, cancel);
             }
-            var frame = await ReadAsync(state.Node, "data.read", cancel);
+            var frame = await ReadAsync(state.Node, "data.read", access, cancel);
             if (frame.GetProperty("data").ValueKind != JsonValueKind.Array) throw new InvalidDataException("Invalid data frame.");
-            state.Metadata["node.info"] = info; state.Metadata["operations.list"] = operations;
+            if (access != null && (access.Scope != FcsAccess.Current(dataDirectory, id) ||
+                frame.GetProperty("data").EnumerateArray().Any(row => row.GetProperty("valid").GetBoolean() && !access.Scope.Matches(row))))
+                throw new InvalidDataException("Observation authorization changed.");
+            if (!nodes.TryGetValue(id, out var current) || !ReferenceEquals(current, state)) return;
+            metadata["node.info"] = info; metadata["operations.list"] = operations;
             var received = DateTimeOffset.UtcNow;
-            Volatile.Write(ref state.Latest, new(frame, received, Stopwatch.GetTimestamp()));
-            History.Add(state.Node.DeviceId, received, frame);
+            // Publish metadata and data from the same authenticated collection atomically.
+            Volatile.Write(ref state.Latest, new(frame, received, Stopwatch.GetTimestamp(), access?.Scope, metadata));
+            if (access == null || frame.GetProperty("data").EnumerateArray().All(access.Scope.Matches))
+                History.Add(id, received, frame, access?.Scope);
             Volatile.Write(ref state.Failed, false);
             Subscriptions.Notify(state.Node.DeviceId);
         }
@@ -160,11 +179,22 @@ internal sealed class GatewayHost : IDisposable
             JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         { Volatile.Write(ref state.Failed, true); Subscriptions.Notify(state.Node.DeviceId); }
     }
-    private bool Online(State state) => !Volatile.Read(ref state.Failed) && Volatile.Read(ref state.Latest) is { } s &&
-        Stopwatch.GetElapsedTime(s.ReceivedTicks) <= Freshness;
-    public object[] Snapshot() => nodes.Values.OrderBy(s => s.Node.DeviceId).Select(s => (object)new {
-        deviceId = s.Node.DeviceId, ip = s.Node.Ip, status = Online(s) ? "online" : "offline",
-        lux = (double?)null, lastSampleUtc = Volatile.Read(ref s.Latest)?.ReceivedAtUtc, transport = "lan"
+    private HostSample? Live(State state) =>
+        !Volatile.Read(ref state.Failed) && Volatile.Read(ref state.Latest) is { } s &&
+        Stopwatch.GetElapsedTime(s.ReceivedTicks) <= Freshness && s.Scope == FcsAccess.Current(dataDirectory, state.Node.DeviceId) ? s : null;
+    public JsonElement[] ReadHistory(string id)
+    {
+        if (!FcsAccess.Protected(id)) return History.Read(id);
+        return nodes.TryGetValue(id, out var state) && Live(state)?.Scope is { } scope ? History.Read(id, scope) : [];
+    }
+    public object[] Snapshot() => nodes.Values.OrderBy(s => s.Node.DeviceId).Select(s =>
+    {
+        var sample = Live(s);
+        var scope = FcsAccess.Current(dataDirectory, s.Node.DeviceId);
+        return (object)new { deviceId = s.Node.DeviceId, ip = s.Node.Ip, status = sample != null ? "online" : "offline",
+            ownershipId = scope?.OwnershipId, readerId = scope?.ReaderId,
+            storageAllowed = scope?.StorageAllowed ?? !FcsAccess.Protected(s.Node.DeviceId),
+            lux = (double?)null, lastSampleUtc = sample?.ReceivedAtUtc, transport = "lan" };
     }).Concat(Adapters.Snapshot()).ToArray();
     // Selection-only C3 diagnostics: never add another request to the periodic collector.
     // Only a registered, online node with the exact read-only operation is eligible.
@@ -172,15 +202,18 @@ internal sealed class GatewayHost : IDisposable
     {
         const string op = "gateway.snapshot";
         FcsNode.Arguments(op, arguments);
-        if (!nodes.TryGetValue(id, out var state) || !Online(state) ||
-            !state.Metadata.TryGetValue("operations.list", out var catalog))
+        if (!nodes.TryGetValue(id, out var state) || Live(state) is not { } sample ||
+            !sample.Metadata.TryGetValue("operations.list", out var catalog))
             throw new IOException("Device unavailable.");
         FcsNode.Require(catalog, op, "lan");
         if (Interlocked.Exchange(ref state.ReadingGateway, 1) != 0) throw new IOException("Node busy.");
         try
         {
-            var frame = await ReadAsync(state.Node, op, cancel);
-            if (!nodes.TryGetValue(id, out var current) || !ReferenceEquals(state, current) || !Online(state))
+            var access = FcsAccess.Load(dataDirectory, id);
+            if (access?.Scope != sample.Scope) throw new IOException("Authorization changed.");
+            var frame = await ReadAsync(state.Node, op, access, cancel);
+            if (!nodes.TryGetValue(id, out var current) || !ReferenceEquals(state, current) ||
+                Live(state) is not { } live || live.Scope != sample.Scope)
                 throw new IOException("Gateway route changed.");
             return new { protocol = "fcs-gateway/1", result = frame, transport = "lan" };
         }
@@ -202,14 +235,13 @@ internal sealed class GatewayHost : IDisposable
         if (FcsAdapters.IsExternal(id)) return Adapters.Node(id, op, arguments);
         arguments = FcsNode.Arguments(op, arguments);
         if (!FcsNode.Routes.ContainsKey(op)) throw new InvalidDataException("USB required.");
-        if (!nodes.TryGetValue(id, out var state) || !Online(state)) throw new IOException("Device unavailable.");
+        if (!nodes.TryGetValue(id, out var state) || Live(state) is not { } sample) throw new IOException("Device unavailable.");
         if (op != "data.read")
         {
             // Filtered sampling metadata is not represented as an unfiltered reply.
             if (arguments.EnumerateObject().Any()) throw new InvalidDataException("Filtered metadata is unavailable.");
-            return new { protocol = "fcs-gateway/1", result = state.Metadata[op], transport = "lan" };
+            return new { protocol = "fcs-gateway/1", result = sample.Metadata[op], transport = "lan" };
         }
-        var sample = Volatile.Read(ref state.Latest)!;
         // Preserve every node envelope field and its sequence; transport timestamps
         // belong to the Gateway envelope, never fabricate a node sample timestamp.
         var result = sample.Frame.EnumerateObject().ToDictionary(p => p.Name, p => (object)p.Value);

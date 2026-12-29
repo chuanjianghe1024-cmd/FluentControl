@@ -1,8 +1,10 @@
 """Local setup and diagnostics for an explicitly selected FCS S3 BOX-3 terminal."""
 import argparse
 import getpass
+import hmac
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -81,7 +83,52 @@ def check_rows(rows, local, aliases):
             bindings.add(key)
 
 
-def configuration(args, gateway):
+def check_private(path, directory=False):
+    check(not path.is_symlink() and (path.is_dir() if directory else path.is_file()),
+          "Expected a private credential file or directory")
+    if os.name != "nt":
+        info = path.stat()
+        check(info.st_uid == os.getuid() and not info.st_mode & 0o077, "Check credential permissions")
+
+
+def attach_readers(rows, files):
+    expected = {row["deviceId"] for row in rows}
+    check(len(files) == len(expected), "Supply one --reader file for each C3")
+    readers = {}
+    for path in files:
+        check_private(path)
+        check(path.stat().st_size <= 1024)
+        doc = load(path)
+        fields(doc, ("version", "deviceId", "ownershipId", "readerId", "readKey", "upload"))
+        device = doc.pop("deviceId")
+        check(device in expected and device not in readers and type(doc["version"]) is int and
+              doc.pop("version") == 1 and matches(doc["readerId"], BOOT) and matches(doc["ownershipId"], BOOT)
+              and matches(doc["readKey"], r"[a-f0-9]{64}") and int(doc["readKey"], 16) != 0
+              and type(doc["upload"]) is bool, "Invalid, duplicate or unrelated C3 reader grant")
+        readers[device] = doc
+    for row in rows:
+        row["reader"] = readers[row["deviceId"]]
+        check(not row["lan"], "Set lan=false. Anonymous HTTP access is disabled")
+        check(not row["share"] or row["reader"]["upload"], "C3 reader does not permit sharing")
+
+
+def manager_path(args, gateway):
+    return args.manager_dir / (gateway + ".key")
+
+
+def new_manager(path):
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    check_private(path.parent, directory=True)
+    check(not path.exists(), "Manager file exists. Check the board and previous installation before retrying")
+    value = secrets.token_hex(32)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600), "wb") as out:
+        out.write(value.encode())
+        out.flush()
+        os.fsync(out.fileno())
+    return value
+
+
+def configuration(args, gateway, configured):
     cfg = load(args.profile)
     fields(cfg, ("protocol", "ssid", "modules", "children", "parent"))
     check(cfg["protocol"] == "fcs-terminal-config/1" and isinstance(cfg["ssid"], str)
@@ -101,6 +148,7 @@ def configuration(args, gateway):
           "Display required, microphone requires all four modules")
     aliases = set(MODULES) | {"muted"}
     check_rows(cfg["children"], True, aliases)
+    attach_readers(cfg["children"], args.reader)
     parent = cfg["parent"]
     if parent is None:
         check(not args.ca_file and not args.token_file, "Standalone mode takes no parent credentials")
@@ -129,8 +177,11 @@ def configuration(args, gateway):
             password = getpass.getpass("Wi-Fi password: ")
     check(8 <= len(password.encode()) <= 63, "Expected Wi-Fi password of 8..63 bytes")
     cfg["password"] = password
+    # The firmware expands "keep" to the full key before checking the stored size.
+    cfg["manager"] = "0" * 64
     payload = encode(cfg)
     check(len(payload) <= 7168 and b"\\u0000" not in payload, "Configuration too large or contains a NUL escape")
+    cfg["manager"] = "keep" if configured else new_manager(manager_path(args, gateway))
     return cfg
 
 
@@ -276,7 +327,57 @@ def validate_history(page, params):
               and 0 < page["nextBeforeMs"] == before)
 
 
+class SignedPort:
+    """One operation. The proof covers the USB request ID and exact JSON bytes."""
+    def __init__(self, port, key, gateway, challenge):
+        self.port = port
+        self.key = key
+        self.prefix = ("S3\n" + gateway + "\n" + challenge + "\n").encode("ascii")
+
+    def write(self, wire):
+        header, request, body = wire.split(b" ", 2)
+        proof = hmac.digest(self.key, self.prefix + request + b"\n" + body[:-1], "sha256").hex().encode("ascii")
+        packet = b" ".join((header, request, b"@" + proof + b":" + body))
+        check(len(packet) <= 8192, "Signed USB frame too large")
+        return len(wire) if self.port.write(packet) == len(packet) else 0
+
+    def read_until(self, *args):
+        return self.port.read_until(*args)
+
+
 class Terminal(UsbLink):
+    manager = None
+
+    def request(self, operation, **arguments):
+        if self.manager is None:
+            return super().request(operation, **arguments)
+        info = super().request("terminal.info")["extensions"]["fcs.terminal"]
+        gateway, key = self.manager
+        check(info["gatewayId"] == gateway and info["managerRequired"] is True and
+              info["resetRequired"] is False and matches(info["managerChallenge"], BOOT),
+              "Terminal changed. Check status and previous owner")
+        port = self.connection
+        try:
+            self.connection = SignedPort(port, key, gateway, info["managerChallenge"])
+            return super().request(operation, **arguments)
+        finally:
+            self.connection = port
+
+    def authorize(self, args, status):
+        if args.action in ("reset", "status", "chime", "mute"):
+            return
+        check(status.get("resetRequired") is False, "Check firmware or USB reset before use")
+        if status.get("managerRequired") is False:
+            check(args.action == "configure", "Configure the S3 before reading or archiving")
+            return
+        check(status.get("managerRequired") is True, "Update terminal firmware before use")
+        path = manager_path(args, status["gatewayId"])
+        check_private(path.parent, directory=True)
+        check_private(path)
+        key = file_text(path, 65)
+        check(matches(key, r"[a-f0-9]{64}") and int(key, 16) != 0, "Invalid manager key")
+        self.manager = (status["gatewayId"], bytes.fromhex(key))
+
     def rejected(self, reply):
         if reply.get("error", {}).get("code") == "boot_changed":
             raise SetupError("Terminal restarted. Read history again without the previous cursor.")
@@ -342,6 +443,8 @@ class Terminal(UsbLink):
         status = dict(deviceId=self.device, modules=modules, **{k: profile[k] for k in (
             "gatewayId", "role", "online", "muted", "localCount", "storageReady", "wifi")})
         optional = {
+            "resetRequired": lambda value: type(value) is bool,
+            "managerRequired": lambda value: type(value) is bool,
             "historyReady": lambda value: type(value) is bool,
             "archiveEnabled": lambda value: type(value) is bool,
             "archiveStatus": lambda value: value in ("disabled", "unavailable", "blocked", "waiting_clock",
@@ -385,6 +488,7 @@ def run(args):
     try:
         board = Terminal(connection, args.device_id)
         status = board.identify(args.action)
+        board.authorize(args, status)
         if args.action == "status":
             return status
         if args.action == "read":
@@ -398,7 +502,7 @@ def run(args):
         if args.action == "archive":
             arguments["configuration"] = archive_configuration(args, board, status)
         if args.action == "configure":
-            arguments["configuration"] = configuration(args, status["gatewayId"])
+            arguments["configuration"] = configuration(args, status["gatewayId"], status["managerRequired"])
         if args.action == "reset":
             arguments["confirm"] = "RESET FCS S3"
         board.request("terminal." + args.action, **arguments)
@@ -411,6 +515,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--port", required=True)
     parser.add_argument("--device-id")
+    parser.add_argument("--manager-dir", type=Path, default=Path.home() / ".fcs-s3",
+                        help="Private directory for one local key per S3 Gateway identity")
     sub = parser.add_subparsers(dest="action", required=True)
     for action in ("status", "read", "mute", "chime"):
         sub.add_parser(action)
@@ -428,6 +534,8 @@ def main(argv=None):
     sub.add_parser("reset", allow_abbrev=False).add_argument("--confirm-reset", action="store_true", required=True)
     configure = sub.add_parser("configure", allow_abbrev=False)
     configure.add_argument("profile")
+    configure.add_argument("--reader", type=Path, action="append", default=[],
+                           help="Private reader-only grant, repeat once per distinct C3")
     configure.add_argument("--module", action="append", help="Repeat to replace the whole modules list")
     for name in ("password", "ca", "token"):
         configure.add_argument("--" + name + "-file")

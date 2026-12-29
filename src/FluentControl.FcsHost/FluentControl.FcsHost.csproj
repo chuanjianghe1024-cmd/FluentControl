@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../FluentControl.FcsGateway/FcsAccess.cs" Link="FcsAccess.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsSubscriptions.cs" Link="FcsSubscriptions.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsAdapters.cs" Link="FcsAdapters.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsGatewayTree.cs" Link="FcsGatewayTree.cs" />

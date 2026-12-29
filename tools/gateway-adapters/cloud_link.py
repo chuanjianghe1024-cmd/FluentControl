@@ -126,14 +126,39 @@ def private_file(path, *, directory=False):
         require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
 
 
-def init(directory, origin, device):
+def is_c3(device):
+    return re.fullmatch("c3-bh1750-[0-9a-f]{12}", device) is not None
+
+
+def require_access(spec):
+    actual = is_c3(spec["deviceId"])
+    require(actual == ("ownershipId" in spec) == ("readerId" in spec))
+    if actual:
+        require(all(re.fullmatch("[0-9a-f]{32}", spec[key]) for key in ("ownershipId","readerId")))
+
+
+def pin_access(spec, args):
+    if is_c3(spec["deviceId"]):
+        spec.update(ownershipId=getattr(args,"ownership_id",None),readerId=getattr(args,"reader_id",None))
+    require_access(spec)
+
+
+def authorize(spec, row, upload):
+    if is_c3(spec["deviceId"]):
+        require_access(spec)
+        require(all(spec[k]==row.get(k) for k in ("deviceId","ownershipId","readerId"))
+                and row.get("storageAllowed") is True and (not upload or row.get("uploadAllowed") is True))
+
+
+def init(directory, origin, device, args=None):
     origin_host(origin)
     validate_device(device)
-    directory.mkdir(mode=0o700)
     secret = secrets.token_hex(32).encode("ascii")
     link_id = str(uuid.uuid4())
     data = dict(id=link_id, origin=origin, deviceId=device, tokenFile="link.token",
                 gateway={"pipe": True} if os.name == "nt" else None, telemetry=False, allow=[])
+    pin_access(data,args)
+    directory.mkdir(mode=0o700)
     private_write(directory / "link.token", secret)
     private_write(directory / "link.json", json.dumps(data, indent=2).encode())
     print(link_id + "." + sha(secret).hex())
@@ -183,11 +208,12 @@ def set_sampling(gateway, device, value):
 
 
 def validate(config):
-    fields(config, ("id", "origin", "deviceId", "tokenFile", "gateway", "telemetry", "allow"), ("desktop", "archive"))
+    fields(config, ("id", "origin", "deviceId", "tokenFile", "gateway", "telemetry", "allow"), ("desktop", "archive", "ownershipId", "readerId"))
     require(type(config.get("archive", False)) is bool)
     canonical_id(config["id"])
     origin_host(config["origin"])
     validate_device(config["deviceId"])
+    require_access(config)
     require(config["tokenFile"] == "link.token" and type(config["telemetry"]) is bool)
     allowed = config["allow"]
     require(isinstance(allowed, list) and len(allowed) <= 2 and len(allowed) == len(set(allowed))
@@ -223,6 +249,8 @@ class Link:
         self.token = token.read_text("ascii")
         require(re.fullmatch("[0-9a-f]{64}", self.token))
         self.context = dict(id=self.id, origin=self.origin, deviceId=self.device, tokenHash=sha(self.token.encode()).hex())
+        if is_c3(self.device):
+            self.context.update(ownershipId=self.cfg["ownershipId"], readerId=self.cfg["readerId"])
         self.owner = self.key = self.key_hash = self.last_sample = self.last_poll = None
         self.cooldowns = {}
         self.consumed = deque(maxlen=128)
@@ -268,10 +296,18 @@ class Link:
         return (0 <= time.monotonic() - started[0] < seconds and
                 0 <= time.time() - started[1] < seconds)
 
+    def live_authority(self):
+        if is_c3(self.device):
+            sensor = dict(deviceId=self.device, sensorId="ambient-01", signalId="illuminance")
+            row, = subscriptions(self.cfg["gateway"], [sensor])
+            authorize(self.cfg,row,False)
+            require(row["valid"] is True and row["fresh"] is True and row["status"]=="ready")
+
     def sample(self):
         started = time.monotonic()
         sensor = dict(deviceId=self.device, sensorId="ambient-01", signalId="illuminance")
         row, = subscriptions(self.cfg["gateway"], [sensor])
+        authorize(self.cfg,row,True)
         require(all(row[k] == v for k, v in sensor.items()))
         require(row["valid"] is True and row["fresh"] is True and row["status"] == "ready"
                 and row["unit"] == "lx" and row["valueType"] == "number")
@@ -303,6 +339,7 @@ class Link:
             return "rejected"
         self.cooldowns[action] = time.monotonic() + COOLDOWN
         try:
+            self.live_authority()
             if action == "wol.send":
                 return send_wol(self.cfg["desktop"])
             return set_sampling(self.cfg["gateway"], self.device, value)
@@ -312,6 +349,7 @@ class Link:
     def poll(self):
         require(self.owner and self.key and self.key_hash)
         try:
+            self.live_authority()
             if self.last_poll is not None and not self.recent(self.last_poll, 10):
                 self.rotate()
                 self.last_poll = None
@@ -365,9 +403,11 @@ def main():
         if name == "init":
             sub.add_argument("--origin", required=True)
             sub.add_argument("--device", required=True)
+            sub.add_argument("--ownership-id")
+            sub.add_argument("--reader-id")
     args = parser.parse_args()
     if args.action == "init":
-        init(args.directory, args.origin, args.device)
+        init(args.directory, args.origin, args.device, args)
         return
     link = Link(args.directory)
     if args.action == "pair":

@@ -118,7 +118,7 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             "status" => new { protocol = "fcs-gateway/1", running = true, mode = "lan-host" },
             "list" or "discover" => new { protocol = "fcs-gateway/1", devices = host.Snapshot() },
             "node.request" when FcsNode.ValidId(id) => host.Node(id, Field("command"), root.TryGetProperty("arguments", out var a) ? a : default),
-            "history.read" when FcsNode.ValidId(id) => new { protocol = "fcs-gateway/1", records = host.History.Read(id) },
+            "history.read" when FcsNode.ValidId(id) => new { protocol = "fcs-gateway/1", records = host.ReadHistory(id) },
             _ => throw new InvalidDataException("Unsupported operation.") };
         context.Response.Headers.CacheControl = "no-store";
         return Results.Json(result);

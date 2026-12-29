@@ -176,11 +176,14 @@ internal sealed class FcsScriptLoop(string directory, Func<JsonElement, Cancella
                     if (!job.GetProperty("enabled").GetBoolean()) continue;
                     var collectionStarted = Stopwatch.GetTimestamp();
                     var signals = new Dictionary<string, object>();
+                    bool mayUpload = true;
                     foreach (var input in job.GetProperty("inputs").EnumerateArray())
                     {
                         var frame = await read(input, cancel);
                         var signal = frame.GetProperty("data").EnumerateArray().Single(d => d.GetProperty("sensorId").GetString() == input.GetProperty("sensorId").GetString() && d.GetProperty("signalId").GetString() == input.GetProperty("signalId").GetString());
                         if (!signal.GetProperty("valid").GetBoolean() || !signal.GetProperty("fresh").GetBoolean()) throw new IOException("Input unavailable.");
+                        if (FcsAccess.Protected(input.GetProperty("deviceId").GetString()!))
+                            mayUpload &= signal.GetProperty("uploadAllowed").GetBoolean();
                         signals[input.GetProperty("name").GetString()!] = signal;
                     }
                     signals["clock"] = new { utcHour = DateTimeOffset.UtcNow.Hour, utcMinute = DateTimeOffset.UtcNow.Minute };
@@ -193,6 +196,8 @@ internal sealed class FcsScriptLoop(string directory, Func<JsonElement, Cancella
                     { FcsScripts.ValidateAction(job, actions[0]); state.Armed = true; state.Since = null; continue; }
                     if (actions.Length == 0) { if (!job.TryGetProperty("rearmMode", out var rearm) || rearm.GetString() != "explicit") state.Armed = true; state.Since = null; continue; }
                     if (actions.Any(a => a.GetProperty("action").GetString() == "rearm")) throw new InvalidDataException("Rearm cannot be combined with effects.");
+                    if (!mayUpload && actions.Any(a => a.GetProperty("action").GetString() == "https"))
+                        throw new IOException("An input grant does not permit upload.");
                     foreach (var action in actions) FcsScripts.ValidateAction(job, action);
                     if (!state.Armed) continue;
                     state.Since ??= Stopwatch.GetTimestamp();

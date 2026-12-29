@@ -70,7 +70,7 @@ service.Subscriptions = new(async (id, cancel) =>
     var request = JsonSerializer.Serialize(new { operation = "node.request", deviceId = id,
         command = "data.read", arguments = new { mode = "fresh" } });
     return JsonSerializer.SerializeToElement((await FcsGatewayCommands.RunAsync(request, service, usb, cancel)).Payload);
-});
+}, service.CurrentScope);
 service.Adapters.Changed += service.Subscriptions.Notify;
 var subscriptionTask = service.Subscriptions.RunAsync(lifetime.Token);
 _ = subscriptionTask.ContinueWith(_ => lifetime.Cancel(), CancellationToken.None,
@@ -143,10 +143,13 @@ await Task.WhenAll(adapterTask, subscriptionTask);
 
 internal sealed record GatewayDevice(string DeviceId, string Ip, string Status,
     double? Lux, DateTimeOffset? LastSampleUtc, DateTimeOffset LastSeenUtc,
-    string? UsbPort = null, string? Transport = null);
+    string? UsbPort = null, string? Transport = null,
+    string? OwnershipId = null, string? ReaderId = null, bool StorageAllowed = true);
 
 internal sealed class GatewayRegistry(string? directory = null) : IDisposable
 {
+    private readonly string accessDirectory = directory ?? FcsAdapters.WindowsDirectory;
+    public FcsScope? CurrentScope(string id) => FcsAccess.Current(accessDirectory, id);
     public FcsAdapters Adapters { get; } = new(directory ?? FcsAdapters.WindowsDirectory);
     public FcsGatewayTree Tree { get; } = new(directory ?? FcsAdapters.WindowsDirectory, "windows");
     public object[] AllDevices() => Snapshot().Where(d => !FcsAdapters.IsExternal(d.DeviceId)).Cast<object>()
@@ -160,7 +163,7 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
     }
     private readonly ConcurrentDictionary<string, Entry> devices = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim discovery = new(1, 1);
-    private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
     { Timeout = TimeSpan.FromSeconds(2) };
     public static bool IsLocalAddress(IPAddress ip)
     {
@@ -211,7 +214,13 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
     // between probes; every actual request still rechecks identity on the port.
     private static bool UsbOnline(Entry e, DateTimeOffset now) =>
         !string.IsNullOrEmpty(e.UsbPort) && now - e.UsbSeen < TimeSpan.FromSeconds(36);
-    public bool HasRecentUsb(string id) => devices.TryGetValue(id, out var e) && UsbOnline(e, DateTimeOffset.UtcNow);
+    public bool HasRecentUsb(string id)
+    {
+        if (!devices.TryGetValue(id, out var e) || !UsbOnline(e, DateTimeOffset.UtcNow)) return false;
+        // A LAN reader grant cannot manage the device through an attached USB cable.
+        try { FcsAccess.Load(accessDirectory, id, usb: true); return true; }
+        catch (InvalidDataException) { return false; }
+    }
     public async Task<JsonElement> ReadNodeAsync(string id, string operation, JsonElement arguments, CancellationToken cancel)
     {
         arguments = FcsNode.Arguments(operation, arguments);
@@ -222,23 +231,13 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
             FcsNode.Require(await ReadNodeAsync(id, "operations.list", default, cancel), operation, "lan");
         var query = arguments.EnumerateObject().Select(p => Uri.EscapeDataString(p.Name) + "=" + Uri.EscapeDataString(p.Value.GetString()!));
         var suffix = string.Join("&", query);
-        using var response = await client.GetAsync("http://" + entry.Ip + ":8766" + path +
-            (suffix.Length > 0 ? "?" + suffix : ""), HttpCompletionOption.ResponseHeadersRead, cancel);
-        if (response.Content.Headers.ContentLength is > 65536) throw new InvalidDataException("Node frame too large.");
-        await using var stream = await response.Content.ReadAsStreamAsync(cancel);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[2048];
-        int size;
-        while ((size = await stream.ReadAsync(chunk, cancel)) > 0)
-        {
-            if (buffer.Length + size > 65536) throw new InvalidDataException("Node frame too large.");
-            buffer.Write(chunk, 0, size);
-        }
-        using var doc = JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { MaxDepth = 16 });
-        var result = FcsNode.Validate(doc.RootElement, id);
-        // Preserve v2 fault envelopes on HTTP 400, without treating them as success.
-        if (!response.IsSuccessStatusCode && result.GetProperty("ok").GetBoolean())
-            throw new InvalidDataException("Unexpected HTTP status for successful node response.");
+        var access = FcsAccess.Load(accessDirectory, id);
+        var result = FcsNode.Validate(await FcsAccess.GetAsync(client, entry.Ip, id,
+            path + (suffix.Length > 0 ? "?" + suffix : ""), access, cancel, allowFault: true), id);
+        if (access != null && (CurrentScope(id) != access.Scope ||
+            operation == "data.read" && result.GetProperty("ok").GetBoolean() &&
+            result.GetProperty("data").EnumerateArray().Any(row => row.GetProperty("valid").GetBoolean() && !access.Scope.Matches(row))))
+            throw new InvalidDataException("Observation authorization changed.");
         if (result.GetProperty("ok").GetBoolean() && (operation != "operations.list" ||
             result.GetProperty("operations").ValueKind == JsonValueKind.Array))
             entry.LanVerified = DateTimeOffset.UtcNow;
@@ -251,22 +250,10 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
             DateTimeOffset.UtcNow - entry.Seen > TimeSpan.FromMinutes(10))
             throw new IOException("No current LAN endpoint.");
         // Only the UDP-discovered peer IP is used, never a caller-supplied URL.
-        using var response = await client.GetAsync("http://" + entry.Ip + ":8766/v1/capabilities",
-            HttpCompletionOption.ResponseHeadersRead, cancel);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is > 4096)
-            throw new InvalidDataException("Capability frame too large.");
-        await using var stream = await response.Content.ReadAsStreamAsync(cancel);
-        using var data = new MemoryStream();
-        var chunk = new byte[1024];
-        int size;
-        while ((size = await stream.ReadAsync(chunk, cancel)) > 0)
-        {
-            if (data.Length + size > 4096) throw new InvalidDataException("Capability frame too large.");
-            data.Write(chunk, 0, size);
-        }
-        using var doc = JsonDocument.Parse(data.ToArray(), new JsonDocumentOptions { MaxDepth = 12 });
-        return FcsSignalCatalog.ParseLan(doc.RootElement, id);
+        var access = FcsAccess.Load(accessDirectory, id);
+        var frame = await FcsAccess.GetAsync(client, entry.Ip, id, "/v1/capabilities", access, cancel, 4096);
+        if (CurrentScope(id) != access?.Scope) throw new InvalidDataException("Authorization changed.");
+        return FcsSignalCatalog.ParseLan(frame, id);
     }
     public async Task<UsbReading> ReadPublicAsync(string id, CancellationToken cancel)
     {
@@ -274,21 +261,10 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
             DateTimeOffset.UtcNow - e.Seen > TimeSpan.FromMinutes(10))
             throw new IOException("No current LAN endpoint for device.");
         // This endpoint is fixed; callers cannot supply arbitrary URLs or network destinations.
-        using var response = await client.GetAsync("http://" + e.Ip + ":8766/v1/sample",
-            HttpCompletionOption.ResponseHeadersRead, cancel);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is > 4096) throw new InvalidDataException("LAN frame too large.");
-        await using var stream = await response.Content.ReadAsStreamAsync(cancel);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[1024];
-        int size;
-        while ((size = await stream.ReadAsync(chunk, cancel)) > 0)
-        {
-            if (buffer.Length + size > 4096) throw new InvalidDataException("LAN frame too large.");
-            buffer.Write(chunk, 0, size);
-        }
-        using var doc = JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
-        if (!TryLight(doc.RootElement, id, out var lux)) throw new InvalidDataException("Invalid LAN sample.");
+        var access = FcsAccess.Load(accessDirectory, id);
+        var frame = await FcsAccess.GetAsync(client, e.Ip, id, "/v1/sample", access, cancel, 4096);
+        if (CurrentScope(id) != access?.Scope || !TryLight(frame, id, out var lux))
+            throw new InvalidDataException("Invalid LAN sample.");
         var stamp = DateTimeOffset.UtcNow;
         e.Lux = lux; e.SampleAt = stamp; e.Transport = "lan";
         return new UsbReading(id, lux, stamp);
@@ -300,12 +276,16 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
         {
             var usb = UsbOnline(e, now);
             var lan = now - e.LanVerified < TimeSpan.FromSeconds(12);
-            var light = now - e.SampleAt < TimeSpan.FromSeconds(12);
+            // Never return cached light values or their timing from a previous owner.
+            var pairedDevice = FcsAccess.Protected(e.Id);
+            var scope = CurrentScope(e.Id);
+            var light = !pairedDevice && now - e.SampleAt < TimeSpan.FromSeconds(12);
             var seen = e.Seen >= e.UsbSeen ? e.Seen : e.UsbSeen;
             return new GatewayDevice(e.Id, e.Ip, usb || lan || light ? "online" : "offline",
-                light ? e.Lux : null, e.SampleAt == default ? null : e.SampleAt,
+                light ? e.Lux : null, pairedDevice || e.SampleAt == default ? null : e.SampleAt,
                 e.LanVerified > seen ? e.LanVerified : seen, usb ? e.UsbPort : null,
-                light ? e.Transport : usb ? "usb" : lan ? "lan" : null);
+                light ? e.Transport : usb ? "usb" : lan ? "lan" : null,
+                scope?.OwnershipId, scope?.ReaderId, scope?.StorageAllowed ?? !pairedDevice);
         }).OrderBy(e => e.DeviceId, StringComparer.Ordinal).ToArray();
     }
     public async Task RunDiscoveryLoopAsync(CancellationToken cancel)
@@ -356,6 +336,13 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
                 if (DateTimeOffset.UtcNow - e.Seen > TimeSpan.FromMinutes(10)) continue;
                 try
                 {
+                    if (FcsAccess.Protected(e.Id))
+                    {
+                        // Discovery alone never acquires a protected reading.
+                        if (CurrentScope(e.Id) != null)
+                            await ReadNodeAsync(e.Id, "operations.list", default, cancel);
+                        continue;
+                    }
                     // Preserve the legacy light preview without requiring light
                     // hardware. A verified v2 reply also establishes reachability.
                     try { await ReadPublicAsync(e.Id, cancel); }

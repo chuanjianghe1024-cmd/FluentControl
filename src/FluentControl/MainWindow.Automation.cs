@@ -117,7 +117,7 @@ public sealed partial class MainWindow
                 }
                 if (closed || revision != adaptiveRevision || version != generation) return;
                 PublishDesktopLight(s.ActiveSourceId, sample);
-                if (s.RecordLightHistory && !uiTest) await RecordLightSampleAsync(s.ActiveSourceId, sample);
+                if (s.RecordLightHistory && sample.StorageAllowed && !uiTest) await RecordLightSampleAsync(s.ActiveSourceId, sample);
                 if (closed || revision != adaptiveRevision || version != generation) return;
                 if (!s.Enabled || adaptiveOutputFault) { AdaptiveStatus($"{sample.SourceId} · {sample.Lux:0.##} lux"); return; }
                 double? lux = adaptiveFilter.Add(sample, smooth: false);

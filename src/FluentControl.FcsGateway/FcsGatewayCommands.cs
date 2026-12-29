@@ -25,6 +25,7 @@ internal static class FcsGatewayCommands
         if (registry.HasLan(deviceId) && !registry.HasRecentUsb(deviceId))
         {
             try { return (await registry.ReadPublicAsync(deviceId, cancel), "lan"); }
+            catch (InvalidDataException) when (FcsAccess.Protected(deviceId)) { throw; }
             catch (Exception ex) when (ex is IOException or HttpRequestException or
                 InvalidDataException or TaskCanceledException) { }
         }
@@ -46,6 +47,7 @@ internal static class FcsGatewayCommands
     {
         if (!GatewayRegistry.ValidId(deviceId)) throw new InvalidDataException("Invalid device identity.");
         try { return await registry.ReadCapabilitiesAsync(deviceId, cancel); }
+        catch (InvalidDataException) when (FcsAccess.Protected(deviceId)) { throw; }
         catch (Exception ex) when (ex is IOException or HttpRequestException or
             InvalidDataException or TaskCanceledException)
         {

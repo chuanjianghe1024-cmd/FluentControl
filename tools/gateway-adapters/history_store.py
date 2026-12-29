@@ -100,9 +100,16 @@ def database(directory, *, readonly=False, max_mib=128):
     return db
 
 
+def binding_for(stream):
+    identity = [selector(stream), stream["unit"]]
+    if "ownershipId" in stream:
+        identity.extend([stream["ownershipId"],stream["readerId"]])
+    return json.dumps(identity, sort_keys=True)
+
+
 def register(db, stream):
     name = stream["name"]
-    binding = json.dumps([selector(stream), stream["unit"]], sort_keys=True)
+    binding = binding_for(stream)
     db.execute("INSERT OR IGNORE INTO streams(name,binding) VALUES (?,?)", (name, binding))
     # Never merge streams if a sensor, unit or board is replaced.
     require(db.execute("SELECT binding FROM streams WHERE name=?", (name,)).fetchone()[0] == binding)

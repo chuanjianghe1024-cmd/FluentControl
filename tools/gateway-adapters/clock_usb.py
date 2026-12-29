@@ -4,10 +4,16 @@ import sys
 import time
 
 from terminal_usb import SetupError, UsbLink, check, matches, open_port
+from ownership_usb import C3, directory, signed_request
 
 
 class ClockNode(UsbLink):
     device_pattern = r"c3-bh1750-[0-9a-f]{12}"
+    def request(self, operation, **arguments):
+        if matches(self.device,C3) and (directory()/(self.device+".json")).exists():
+            return signed_request(self, operation, arguments)
+        return super().request(operation, **arguments)
+
     reply_limit = 32768
 
     def sync(self):

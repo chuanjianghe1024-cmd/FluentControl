@@ -1,5 +1,6 @@
 """Exercise the USB wire format and provisioning rules without pyserial or a board."""
 from contextlib import redirect_stdout, redirect_stderr
+import hmac
 import io
 import json
 from pathlib import Path
@@ -19,6 +20,7 @@ import terminal_usb as usb
 
 DEVICE = "s3-010203040506"
 GATEWAY = "gw-" + "3" * 32
+MANAGER = b"C" * 32
 ACTIONS = ["operations.list", "node.info", "terminal.info"]
 
 
@@ -43,6 +45,7 @@ class Port:
         self.device = DEVICE
         self.actions = operations()
         self.profile = dict(protocol="fcs-terminal/1", gatewayId=GATEWAY, role="standalone", online=False,
+                            managerRequired=True, resetRequired=False, managerChallenge="b" * 32,
                             muted=True, localCount=1, wifi=True, storageReady=True, modules=[
                                 dict(usb.load(EXAMPLES / (name + ".fcsmodule")), direction=direction,
                                      enabled=True, ready=True)
@@ -83,11 +86,20 @@ class Port:
         self.closed = True
 
     def write(self, wire):
-        assert len(wire) <= 8192 and re.fullmatch(rb'FC [a-f0-9]{32} \{[^\n\r]*\}\n', wire)
+        assert len(wire) <= 8192 and re.fullmatch(rb'FC [a-f0-9]{32} (?:@[0-9a-f]{64}:)?\{[^\n\r]*\}\n', wire)
         _, rid, body = wire.split(b" ", 2)
+        signed = body.startswith(b"@")
+        if signed:
+            proof, body = body[1:].split(b":", 1)
+            prefix = ("S3\n" + self.profile["gatewayId"] + "\n" + self.profile["managerChallenge"] + "\n").encode()
+            expected = hmac.digest(MANAGER, prefix + rid + b"\n" + body[:-1], "sha256")
+            assert hmac.compare_digest(proof, expected.hex().encode())
+            self.profile["managerChallenge"] = ""
         request = json.loads(body)
         assert set(request) == {"operation", "arguments"}
         op = request["operation"]
+        assert signed == (op not in ACTIONS + ["terminal.mute", "terminal.chime", "terminal.reset"]
+                          and self.profile["managerRequired"])
         self.sent.append((op, request["arguments"]))
         reply = dict(protocol="fcs-node/2", deviceId=self.device, requestId=rid.decode(), ok=True)
         if op == "operations.list":
@@ -97,6 +109,7 @@ class Port:
                          software=dict(version="fcs-s3/1", nodeApiVersion=2),
                          extensions={"fcs.terminal": self.profile})
         elif op == "terminal.info":
+            self.profile["managerChallenge"] = secrets.token_hex(16)
             reply.update(extensions={"fcs.terminal": self.profile})
         elif op == "terminal.history":
             if self.fault == "reboot":
@@ -138,15 +151,27 @@ class TestUSB(unittest.TestCase):
         self.password_args = ["--password-file", str(self.password)]
         self.id_args = ["--device-id", DEVICE]
         self.profile = EXAMPLES / "standalone.example.json"
-        self.config = [*self.id_args, "configure", str(self.profile), *self.password_args]
+        self.manager = self.path / (GATEWAY + ".key")
+        self.manager.write_text(MANAGER.hex())
+        self.manager.chmod(0o600)
+        self.reader = self.path / "reader.json"
+        self.grant = dict(version=1, deviceId="c3-REPLACE", ownershipId="a" * 32, readerId="b" * 32,
+                          readKey=secrets.token_hex(32), upload=True)
+        self.reader.write_text(json.dumps(self.grant))
+        self.reader.chmod(0o600)
+        self.reader_args = ["--reader", str(self.reader)]
+        self.config = [*self.id_args, "configure", str(self.profile), *self.password_args, *self.reader_args]
         self.port = Port()
 
     def invoke(self, *args, ok=True):
         out, err = io.StringIO(), io.StringIO()
         with patch.object(usb, "open_port", return_value=self.port), redirect_stdout(out), redirect_stderr(err):
-            code = usb.main(["--port", "COM8", *args])
+            code = usb.main(["--port", "COM8", "--manager-dir", str(self.path), *args])
         self.assertEqual(code, 0 if ok else 1, err.getvalue())
         self.assertNotIn(self.password.read_text().strip(), out.getvalue() + err.getvalue())
+        self.assertNotIn(self.grant["readKey"], out.getvalue() + err.getvalue())
+        if self.manager.exists():
+            self.assertNotIn(self.manager.read_text(), out.getvalue() + err.getvalue())
         return json.loads(out.getvalue()) if ok else err.getvalue()
 
     def test_status_and_read(self):
@@ -279,11 +304,48 @@ class TestUSB(unittest.TestCase):
         self.assertIsNone(config["parent"])
         self.assertFalse(config["children"][0]["share"])
         self.assertFalse(config["children"][0]["lan"])
-        self.assertEqual(len(self.port.sent), 4)
+        self.assertEqual(config["manager"], "keep")
+        self.assertEqual(config["children"][0]["reader"]["readerId"], self.grant["readerId"])
+        self.assertEqual(len(self.port.sent), 5)
+
+    def test_takeover_requires_erase_and_never_reuses_credentials(self):
+        self.manager.unlink()
+        self.port.enable_history()
+        for args in (["read"], ["history", "desk"], self.config, [*self.id_args, "unarchive"]):
+            self.invoke(*args, ok=False)
+        self.assertTrue(all(op in ACTIONS for op, _ in self.port.sent))
+        self.assertEqual(self.invoke(*self.id_args, "reset", "--confirm-reset")["accepted"], "reset")
+        self.port.profile.update(managerRequired=False, resetRequired=True)
+        self.invoke(*self.config, ok=False)
+        self.assertFalse(self.manager.exists())
+        self.port.profile.update(resetRequired=False)
+        self.invoke(*self.config)
+        manager = self.port.sent[-1][1]["configuration"]["manager"]
+        self.assertRegex(manager, r"^[a-f0-9]{64}$")
+        self.assertEqual(manager, self.manager.read_text())
+        self.invoke(*self.config, ok=False)  # refuses to reuse this key on a blank or impersonated board
+
+    def test_reader_only_grant_per_c3(self):
+        self.invoke(*self.config[:-2], ok=False)
+        self.invoke(*self.config, *self.reader_args, ok=False)
+        for change in (dict(ownerKey="c" * 64), dict(version=True), dict(deviceId="other"),
+                       dict(upload=1), dict(ownershipId="1" * 31), dict(readerId="Z" * 32), dict(readKey="0" * 64)):
+            self.reader.write_text(json.dumps(dict(self.grant, **change)))
+            self.invoke(*self.config, ok=False)
+        self.reader.write_text(json.dumps(dict(self.grant, upload=False)))
+        path = self.path / "config.json"
+        for public in ("lan", "share"):
+            profile = usb.load(self.profile)
+            profile["children"][0][public] = True
+            path.write_text(json.dumps(profile))
+            self.invoke(*self.id_args, "configure", str(path), *self.password_args, *self.reader_args, ok=False)
+        self.assertTrue(all(op in ACTIONS for op, _ in self.port.sent))
+        self.invoke(*self.config)
+        self.assertFalse(self.port.sent[-1][1]["configuration"]["children"][0]["reader"]["upload"])
 
     def test_getpass_and_diagnostics(self):
         with patch.object(usb.getpass, "getpass", return_value=self.password.read_text().strip()) as prompt:
-            self.invoke(*self.id_args, "configure", str(self.profile))
+            self.invoke(*self.id_args, "configure", str(self.profile), *self.reader_args)
             prompt.assert_called_once()
         for action in ("mute", "chime", "reset"):
             self.port = Port()
@@ -305,7 +367,7 @@ class TestUSB(unittest.TestCase):
         token = self.path / "token"
         token.write_text(secrets.token_hex(32))
         cmd = [*self.id_args, "configure", str(EXAMPLES / "desk.example.json"), *self.password_args,
-               "--ca-file", str(cert), "--token-file", str(token)]
+               *self.reader_args, "--ca-file", str(cert), "--token-file", str(token)]
         result = self.invoke(*cmd)
         self.assertNotIn(token.read_text(), json.dumps(result))
         cfg = self.port.sent[-1][1]["configuration"]
@@ -392,16 +454,16 @@ class TestUSB(unittest.TestCase):
                 if fault == "duplicate key":
                     text = '{"ssid":"other",' + text[1:]
                 path.write_text(text)
-                self.invoke(*self.id_args, "configure", str(path), *self.password_args, ok=False)
+                self.invoke(*self.id_args, "configure", str(path), *self.password_args, *self.reader_args, ok=False)
                 self.assertEqual(len(self.port.sent), 3)
 
     def test_no_mutation_retries_on_rejection_short_write_or_lost_reply(self):
         for fault in ("reject", "partial", "lost"):
             self.port = Port()
             self.port.fault = fault
-            with patch.object(usb.time, "monotonic", side_effect=[0] * 20 + [6]):
+            with patch.object(usb.time, "monotonic", side_effect=[0] * 25 + [6]):
                 self.invoke(*self.config, ok=False)
-            self.assertEqual([op for op, _ in self.port.sent], ACTIONS + ["terminal.configure"])
+            self.assertEqual([op for op, _ in self.port.sent], ACTIONS + ["terminal.info", "terminal.configure"])
             self.assertTrue(self.port.closed)
 
 
