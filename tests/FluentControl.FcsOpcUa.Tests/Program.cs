@@ -96,8 +96,8 @@ try
         var before = c3Sample[field]!.DeepClone();
         if (field.EndsWith("Id", StringComparison.Ordinal)) c3Sample[field] = new string('c', 32);
         else c3Sample[field] = false;
-        var denied = ReadC3();
-        Check(denied.StatusCode == StatusCodes.BadUserAccessDenied && denied.Value == null, "denied export on changed " + field);
+        var rejectedSample = ReadC3();
+        Check(rejectedSample.StatusCode == StatusCodes.BadUserAccessDenied && rejectedSample.Value == null, "denied export on changed " + field);
         c3Sample[field] = before;
     }
     Check(reader.Convert(Envelope(1), signal).StatusCode == StatusCodes.Good, "typed FCS sample decoded");
