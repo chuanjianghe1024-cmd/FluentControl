@@ -2,7 +2,7 @@
 
 **预览功能，默认关闭。** [cloud_link.py](../tools/gateway-adapters/cloud_link.py) 在常在线的电脑或 Linux 主机上独立运行。它主动连接你指定的网站，无需向公网开放 Gateway、C3 或路由器端口。安装 FC、启动 Gateway 和单独运行一块 C3 都不会自动启用它。网站需要配套的账户、通行密钥与 `/api/fcs/link` 接口，本指南不表示公共站点已经部署。
 
-先按[设备归属与授权](fcs-ownership.md)在本机 Gateway 完成 C3 配对，再在网站认领链接。网站需按顺序应用 FCW 迁移至 `006_fcs_ownership.sql`。每份本地配置固定一台设备、本次归属、一个读取者和一个网站账户。
+先按[设备归属与授权](fcs-ownership.md)在本机 Gateway 完成 C3 配对，再在网站认领链接。网站需按顺序应用 FCW 迁移至 `008_account_rights.sql`。每份本地配置固定一台设备、本次归属、一个读取者和一个网站账户。
 
 - 真实 C3 的 `run` 每次轮询前都要读到与授权匹配且有效、新鲜的 `ambient-01 / illuminance`，还要求 `storageAllowed=true`。未安装该模块、读数失效或读取身份变化时，网站控制会离线。
 - 启用任意控制动作还要求机主权限 `controlAllowed=true`。开启光照上报或历史同步需要 `uploadAllowed=true`。附加读者即使可以上传，也不能执行控制。

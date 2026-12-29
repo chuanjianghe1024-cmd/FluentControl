@@ -1,6 +1,6 @@
 # FCS 网关与设备树 / Gateway and device tree
 
-**未发布开发预览。** FC 负责选择要订阅的信号。网关管理页负责找设备、检查状态和维护连接。只想在家中查看一块 C3 时，配套固件也提供一个独立的本地只读页面。下面用一块带 BH1750 的 C3 举例。
+**未发布开发预览。** FC 负责选择要订阅的信号。网关管理页负责找设备、检查状态和维护连接。单板通电即可在首配页短时试读，持续读取需要本地授权。下面用一块带 BH1750 的 C3 举例。
 
 来源网关启用[父网关控制](fcs-mount-v2.md)后，可在本机网关详情中调整接替顺序、暂停和恢复父操作。其他父可继续独立订阅。
 
@@ -8,7 +8,8 @@
 
 | 目标 | 哪些设备需要通电 | 入口 |
 | --- | --- | --- |
-| 用手机查看本地光照和节点健康 | 已配网的 C3、家庭 Wi-Fi | 同一可信局域网内打开 `http://<C3 的 IPv4>:8766/` |
+| 手机首次试读 | 带独立配对标签的空板 | 用系统相机扫机身 Wi-Fi 码，连接后打开 [C3 认领页](fcs-ownership.md#首次使用先选无线方式) |
+| 手机持续查看本地光照 | C3、已获授权的 Gateway 和手机接入服务 | 手机应用扫网关的一次性邀请，核对校验码。节点健康在网关管理页查看 |
 | 本地条件满足后唤醒电脑 | 独立供电的 C3，预先配置后台采样、规则和 WoL 目标 | 通过 Windows USB 配置[设备插件与规则](fcs-plugin-contract.md) |
 | FC 根据光照调节屏幕 | 电脑、FC、本机 Gateway 和 C3 | FC 打开 FCS 设备管理，在自动调节页勾选光照来源 |
 | 关掉桌面电脑后继续集中采集 | NAS、树莓派或其他支持的 Linux 主机及所需节点 | [Linux 或 Docker 宿主](fcs-gateway-host.md) |
@@ -17,12 +18,11 @@
 
 ### 单板使用
 
-使用支持 `gateway.snapshot` 的配套 C3 固件。首次安装或重装应先确认板型、设备归属和版本。USB 配好 Wi-Fi 后从路由器或网关查出地址，使用 C3 实际的局域网 IPv4 和端口 8766 访问。临时配网热点仍使用原来的配网页面。另可通过本机 USB 开启[网关热点](fcs-ownership.md#区分三个热点)，该热点仅提供发现和签名读取，不提供网页配网。
+1. 空板接电后，连接机身标签对应的热点，再用浏览器访问 `http://192.168.4.1/`。确认板号、认领并保存机主文件。按[配对与交接指南](fcs-ownership.md)接入家庭 Wi-Fi。已有归属的板子请直接使用原授权，或由机主另行授予读取权限。
+2. 在授权的 Gateway 选择这块 C3，试读光照，按需读取 `gateway.snapshot`。支持归属的固件在局域网端口 8766 根路径仅显示引导，实际数据需要授权读者签名。HTTP 内容没有传输加密，仅在可信网络使用，勿映射到公网。可选的[网关热点](fcs-ownership.md#区分三个热点)也要求读者凭据。
+3. Windows FC 已内置本地 Gateway。当前测试版手机持续订阅还要单独启动手机接入服务，Windows 快速入口仅分享选中的一路光照。接入服务停止时手机订阅中断。查看[无线桥节点](fcs-wireless-bridge.md)或[设置本地规则](fcs-plugin-contract.md)请回到管理页。
 
-- 页面默认每 2 秒刷新本板光照、样本状态、可用堆和存储、规则与插件数量，以及匿名的无线桥节点状态。子节点序号只用于诊断，不用于订阅。接入无线传感器见[无线桥指南](fcs-wireless-bridge.md)。
-- 后台采样开启时复用现有读数。关闭后，多个页面共用最多每秒一次的按需预览，预览不会写历史、触发规则或修改采样设置。若要关掉浏览器后自动唤醒电脑，请另行启用后台采样和本地规则。
-- **仅用于可信局域网。** HTTP 面板没有账户认证和传输加密，能访问该地址的人可以读取光照与诊断摘要。请勿做公网端口映射。面板没有改采样、发包或安装插件的入口，单板也不会自行上传云端。
-- C3 的 4 MiB 闪存还要容纳固件、驱动、配置、插件和数据。页面显示实际剩余空间。完整的 Windows/Linux 服务、跨网关挂载、网站连接程序和主机脚本仍在电脑或常驻主机执行。
+首配预览不会写历史或触发规则。要在关机后唤醒电脑，需另行启用独立供电节点的后台采样和本地规则。完整的 Windows/Linux 服务、跨网关挂载、网站连接程序和主机脚本由电脑或常驻主机执行。
 
 ## 从管理页开始
 
@@ -129,4 +129,4 @@ Windows 默认数据目录为 `%LOCALAPPDATA%\FluentControl\FcsGateway`，Linux 
 
 Open **FCS device management** for the selected Gateway. Select the Gateway itself for process CPU, working set, private memory and subscription counts. Scan devices, select one and read its sensors and capabilities. A compatible C3 exposes an on-demand health snapshot. Edit local names and slash-separated locations, then switch between connection and location views. Renaming never changes subscription IDs. A failed parent leaves descendants in an unknown state. FC continues to subscribe to the selected light signal.
 
-For a single compatible C3, open `http://<C3 IPv4>:8766/` on a trusted private LAN. Anyone with access can read this unencrypted page. Do not expose it to the internet. Preview reads do not trigger rules or write history. USB configuration and recovery remain Windows-only. Host scripts, [read-only mounts](fcs-gateway-mounts.md) and the [optional website link](fcs-cloud-link.md) require separate host processes. Physical hardware, continuous operation and website acceptance are pending.
+For a new C3, join its private setup Wi-Fi and open `http://192.168.4.1/` to claim and preview it. Save the owner file locally. On ownership-enabled firmware, port 8766 shows a hint at the root and requires signed requests for readings. Use a trusted LAN because HTTP payloads are unencrypted. Keep this port private. Ongoing mobile subscriptions require a separate mobile access service alongside an authorized Gateway. Preview reads do not trigger rules or write history. USB configuration and recovery remain Windows-only. Host scripts, [read-only mounts](fcs-gateway-mounts.md) and the [optional website link](fcs-cloud-link.md) require separate host processes. Physical hardware, continuous operation and website acceptance are pending.

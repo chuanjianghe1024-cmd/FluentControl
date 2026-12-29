@@ -49,7 +49,7 @@ python tools/gateway-adapters/history_agent.py read "$HOME/.fcs-history" --strea
 
 ## 3. 需要云历史时再开启
 
-需要自行部署兼容的 FCW 网站，按顺序应用迁移至 `006_fcs_ownership.sql`。C3 还需 `uploadAllowed=true`。先按[配对指南](fcs-cloud-link.md)执行 init、网页认领、pair 与指纹核对。每个需要归档的物理设备对应一个经确认的链接。只有配对功能需要控制站点的登录凭据。无需启用实时遥测和远程命令。
+需要自行部署兼容的 FCW 网站，按顺序应用迁移至 `008_account_rights.sql`。C3 还需 `uploadAllowed=true`。先按[配对指南](fcs-cloud-link.md)执行 init、网页认领、pair 与指纹核对。每个需要归档的物理设备对应一个经确认的链接。只有配对功能需要控制站点的登录凭据。无需启用实时遥测和远程命令。
 
 1. **PC 或 Linux** 安装配对指南中的 cryptography。在配对目录的 link.json 顶层添加 `"archive": true`，保留 telemetry 为 false 及空 allow 即可只发历史。在 history.json 对应的 streams 条目中增加下面的 cloud 字段。directory 使用配对目录绝对路径，linkId 填配对目录 link.json 的 id。`link.json` 和该条 `streams[]` 的设备及归属、读取者必须完全一致，否则禁止发送。重启 history_agent。无需另行启动 cloud_link 的 run。
 2. **手机** 先在 FCW 手机接入服务的 `gateway.json` 为对应信号固定该 Gateway 的 `ownershipId` 和 `readerId`，并显式设 `"allowUpload": true`。更换读取身份后需要重新扫码。在网页「设备与共享」对同一链接和信号创建一份单独的直传授权。用通行密钥确认，在手机前台订阅该信号并核对站点、单位、别名和周期，导入授权后确认。只上传本次授权后的新数据。授权与待发队列仅在内存，最多 1440 个窗口，结束进程后需重新授权。原生和跨平台手机应用都需连接局域网手机接入服务才能读取真实设备。
