@@ -63,24 +63,19 @@ Close normally to keep FC in the tray; exit from the tray before manually instal
 
 ### 旧版 RP2040 / Legacy RP2040
 
-v0.3.135 的 RP2040 仍按[旧版光照接入指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md)使用。该版支持 USB 和 HTTP 来源、0.2 秒至 24 小时采样设置及 64 MiB 本地轮换历史。添加来源后，自动亮度默认关闭。C3 开发版使用下方的 USB 认领流程。
+v0.3.135 的 RP2040 仍按[旧版光照接入指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md)使用。该版支持 USB 和 HTTP 来源、0.2 秒至 24 小时采样设置及 64 MiB 本地轮换历史。添加来源后，自动亮度默认关闭。新版 C3 的快速配对请看下方说明。
 
-For RP2040 on v0.3.135, use the [legacy setup guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). This release supports USB and HTTP sources, 0.2-second to 24-hour sampling and 64 MiB of rolling history. Automatic brightness stays off by default. C3 preview builds follow the USB steps below.
+For RP2040 on v0.3.135, use the [legacy setup guide](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/adaptive-presets.md). This release supports USB and HTTP sources, 0.2-second to 24-hour sampling and 64 MiB of rolling history. Automatic brightness stays off by default. See the wireless pairing steps below for new C3 preview builds.
 
 ### C3 首次使用与二手交接 / C3 setup and resale
 
-[USB 认领与转交指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md)适用于配套开发版。全程可离线，暂时需要 USB 命令行工具。发现设备不会自动认领。
+1. 带独立热点密码的新板只需通电。用系统相机扫 Wi-Fi 码或按标签连接 `FCS-xxxxxx`，到 `http://192.168.4.1` 核对板号、认领、保存机主 JSON 并配网。
+2. 电脑和板子接入同一局域网。在 FC 打开本机 FCS 设备管理 → C3 快速配对，导入授权文件，通过验证后在自动调节页勾选光照。匿名使用仅限本地，不开启上传。
+3. [接入与二手交接指南](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md)说明备用 USB 认领、手机扫码及读者授权。二手设备仅在有权处置时直连可信电脑，核对完整板号，明确清空再认领。清空会删除板上数据。
 
-1. 退出 Thonny 和占用串口的程序。连接 USB 数据线，用 `ownership_usb.py` 的 `status` 查询实际串口上的完整设备编号和归属。
-2. 自己的新板显示 `unclaimed` 时，核对编号后执行 `claim`。二手板先不要接入自己的 Wi-Fi。显示 `owned` 或 `clear required` 时，如果确定要转手，核对实物和完整编号，按指南确认 `clear`。**此操作会删除板上用户数据**。等待重启并确认 `unclaimed` 后再认领。自己已认领的板使用原凭据即可。
-3. 在同一用户的 [Windows Gateway 管理页](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway.md)配置 Wi-Fi、检查模块，回到 FC 自动调节页勾选光照信号。更换归属或读者授权后，取消旧订阅并重新勾选。其他网关由所有者单独授权，默认只看实时值，不要复制所有者文件。
-
-The matching preview uses an offline [USB ownership tool](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md). Finding a device does not claim it.
-
-1. Close Thonny and other serial tools. Connect a USB data cable and run `ownership_usb.py` with `status` to read the full device ID and ownership state on the actual port.
-2. For a new `unclaimed` board, verify the ID and run `claim`. Keep a used board off your Wi-Fi. If it reports `owned` or `clear required` and you intend to transfer it, check the physical board and full ID before confirming `clear`. **This erases user data on the board.** Wait for reboot, confirm `unclaimed` and claim it. If the board is already yours, use the existing credential.
-3. Open the [Windows Gateway manager](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway.md) under the same Windows account to set up Wi-Fi and check modules. Select light readings under automatic adjustment in FC. After replacing ownership or reader credentials, deselect and reselect the signal. Issue separate grants for additional Gateways. They default to live reads only. Keep the owner file private.
-
+1. Power up a new labelled board, join its private Wi-Fi using its QR code or password, then visit `http://192.168.4.1`. Check the board ID, claim it, save the private owner JSON and set up Wi-Fi.
+2. With the PC and board on the same LAN, import the grant under C3 quick pairing in the local Windows FCS manager. Select the light signal in FC after verification. No login or cloud upload is required.
+3. See [ownership and transfer](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-ownership.md) for the optional USB route, mobile pairing and reader grants. Resale requires authorized physical USB access, full board ID confirmation and an explicit wipe of on-board user data.
 
 ### 离线历史 / Offline history
 

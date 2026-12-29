@@ -17,8 +17,11 @@ let pendingControl = null, parentOrder = [];
 const expandedOff = new Set(), resources = new Map();
 const inventories = new Map(), health = new Map();
 let scripts = null;
+const pairing = new Map();
 const statusText = {online:'在线', offline:'待读数 / 离线', unknown:'状态未知'};
-const usbAvailable = d => Boolean(host?.capabilities.usbManagement && d?.usbPort && d.transport !== 'adapter' && d.adapterKind !== 'gateway');
+const protectedC3 = d => /^c3-bh1750-[a-f0-9]{12}$/.test(d?.deviceId);
+const usbAvailable = d => Boolean(host?.capabilities.usbManagement && d?.usbPort && d.transport !== 'adapter' && d.adapterKind !== 'gateway' &&
+    (!host.capabilities.usbPairing || !protectedC3(d) || pairing.get(d.deviceId)?.result?.state==='owner'));
 function controls() {
     for (const id of ['scan','refresh','scripts','add-node','disconnect','edit-label','load-sensors','read-health','load-scripts'])
         $(id).disabled = !host || working || (!reachable && !['refresh','disconnect'].includes(id));
@@ -27,7 +30,7 @@ function controls() {
     $('add-node').hidden = !host?.capabilities.nodeConfiguration;
     $('disconnect').hidden = !host;
     $('edit-control').disabled = !reachable || working || pendingControl!==null;
-    for (const b of document.querySelectorAll('.manage-device')) b.disabled = !reachable || working;
+    for (const b of document.querySelectorAll('.manage-device,#quick-pairing button')) b.disabled = !reachable || working;
     for (const b of document.querySelectorAll('.node')) b.disabled = working;
 }
 
@@ -37,6 +40,13 @@ function disconnect() {
     pluginItems = []; scripts = null; editing = null; focusKey = ''; view = 'link';
     pendingControl=null;
     parentOrder=[];
+    pairing.clear();
+    hideSecret();
+    $('owner-file').value='';
+    $('quick-lan').replaceChildren();
+    text('owner-result','');
+    $('quick-devices').replaceChildren();
+    $('quick-pairing').hidden=true;
     $('control-parents').replaceChildren();
     $('control-paused').checked=false;
     text('control-error','');
@@ -459,6 +469,194 @@ function render() {
     controls();
 }
 
+const pairingNotes = {
+    pending:'正在核对设备与本机授权…',
+    empty:'新设备或已清空。可按上方提示无线认领，也可通过 USB 将机主凭据直接保存到本机。',
+    stale:'设备已清空，本机仍有旧凭据。请先妥善移走 access 下对应板号的 JSON 文件，再刷新。不会覆盖原文件。',
+    owner:'已验证本机机主，可在设备树中管理并在 FC 勾选订阅。手机配对只准备此设备的光照分享配置，会替换上次选择。',
+    reader:'本机只有读者凭据，不能通过 USB 管理或转授手机，请联系机主。',
+    foreign:'设备已有机主，本机没有匹配的授权。借用请联系机主。若已购入，先按交接指南在可信电脑上通过 USB 核对完整板号，明确清空，重启后再认领。',
+    legacy:'旧配置需要清空。先确认有权处置，在可信电脑通过 USB 核对完整板号，按交接指南明确清空，再重新扫描。',
+    unsupported:'未识别到支持认领的固件。请核对设备来源与固件版本，切勿按芯片型号直接刷写。',
+    storage:'无法安全保存本机凭据，未发起认领。请检查 Gateway 数据目录权限。',
+    uncertain:'无法确认认领和凭据保存结果。请先刷新核对状态，不会自动重试。若凭据遗失，请按交接指南处理。',
+    unverified:'无法验证设备。请核对固件、USB 数据线和机主授权，然后重新扫描。不要直接刷写。',
+    changed:'连接或归属已变化，请重新扫描并核对设备。',
+    noLight:'没有可读的 ambient-01 光照信号。请先在设备管理中安装并试读 BH1750。',
+    cleared:'板上用户数据已清空，等待重启后再认领。本机文件和历史仍由原用户另行处理。',
+    notFound:'未在局域网发现设备。请核对同一网络，扫描后再导入。',
+    mobile:'已保存本机只读光照配置。解压 FCW 的 FCS-Mobile-Quick-Windows 测试附件，双击 FCS-Mobile-Quick.exe，在同一局域网用手机扫码。切换设备前请先关闭旧接入服务。'
+};
+
+const localPairing=()=>host?.capabilities.usbPairing && host.platform==='windows' && location.hostname==='127.0.0.1';
+let secretTimer;
+function hideSecret(){
+    clearTimeout(secretTimer);
+    text('reset-ssid','');text('reset-password','');
+    if($('reset-secret').open)$('reset-secret').close();
+}
+$('secret-close').onclick=hideSecret;
+$('reset-secret').addEventListener('close',hideSecret);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hideSecret()});
+window.addEventListener('pagehide',hideSecret);
+
+async function clearBoard(entry) {
+    const {deviceId,port,result}=entry;
+    if(!localPairing() || working || !reachable || pairing.get(deviceId)!==entry || !result.resetPin)return;
+    if(prompt('仅限有权交接此设备的用户。核对 '+port+' 的实物，手动输入完整板号 '+deviceId)!==deviceId)return;
+    if(!confirm('永久清空 '+deviceId+' 的 Wi-Fi、授权、模块、插件与板上数据？此操作不可撤销，不能迁移原机主资料。'))return;
+    working=true;controls();
+    try {
+        const {pairing:answer}=await rpc('usb.clear',{deviceId,port,arguments:{confirm:'ERASE '+deviceId,resetPin:result.resetPin}});
+        if(answer?.state!=='cleared')throw Error();
+        entry.result={state:'cleared'};
+        entry.note='';
+        inventories.delete(deviceId);health.delete(deviceId);
+        text('status',pairingNotes.cleared);
+        if(!document.hidden && answer.apSsid==='FCS-'+deviceId.slice(-6) && /^[a-f0-9]{32}$/.test(answer.setupPassword)){
+            text('reset-ssid',answer.apSsid);text('reset-password',answer.setupPassword);
+            $('reset-secret').showModal();
+            secretTimer=setTimeout(hideSecret,60000);
+        }
+    } catch {
+        entry.result={state:'unverified'};
+        text('status','清空结果未确认，未重试，请重新扫描核对。');
+    } finally {
+        working=false;controls();
+        if(pairing.get(deviceId)===entry)showPairing(entry);
+    }
+}
+
+$('owner-import').onclick=async()=>{
+    if(!localPairing() || working || !reachable)return;
+    const file=$('owner-file').files[0];
+    $('owner-file').value='';
+    if(!file || file.size>1024 || !file.size)return text('owner-result','请选择设备导出的机主 JSON 文件。');
+    const session=token;
+    working=true;controls();
+    try {
+        const content=await file.text();
+        const {deviceId}=JSON.parse(content);
+        if(!protectedC3({deviceId}) || token!==session || !localPairing())throw Error();
+        text('owner-result','正在通过局域网核对设备授权…');
+        const {pairing:answer}=await rpc('access.import',{deviceId,arguments:{content}});
+        if(answer?.state==='stale')return text('owner-result','本机已有不同凭据，未覆盖。请由原用户单独处理原文件。');
+        if(answer?.state==='notFound')return text('owner-result',pairingNotes.notFound);
+        if(answer?.state!=='imported')throw Error();
+        text('owner-result','已核验 '+deviceId+' 的局域网授权，凭据已保存在本机。回到 FC 勾选光照信号即可。');
+        await list().catch(()=>text('status','请刷新设备列表。'));
+    } catch {
+        if(token===session)text('owner-result','未能确认授权。请核对机主 JSON、固件版本和局域网连接，检查本机私有目录后再试。');
+    } finally {working=false;controls();}
+};
+
+function showWireless(devices) {
+    const group=$('quick-lan');group.replaceChildren();
+    for(const d of devices.filter(v=>protectedC3(v) && !v.usbPort && v.controlAllowed && v.status==='online' && v.ip)) {
+        const row=el('div','','row'),action=el('button','手机配对');
+        row.append(el('div',d.deviceId+' · 局域网 · 仅分享此设备的光照，替换上次选择'),action);
+        group.append(row);
+        action.onclick=async()=>{
+            if(working || !reachable || !localPairing())return;
+            working=true;controls();
+            try {
+                const {pairing:answer}=await rpc('access.mobile',{deviceId:d.deviceId,
+                    arguments:{ownershipId:d.ownershipId,readerId:d.readerId}});
+                text('owner-result',pairingNotes[answer?.state] || pairingNotes.unverified);
+            } catch {text('owner-result','请确认设备与光照传感器在线。');}
+            finally {working=false;controls();}
+        };
+    }
+}
+
+function showPairing(entry) {
+    const {deviceId,port,result,row}=entry;
+    const info=el('div','');
+    info.append(el('strong',deviceId+' · '+port),el('p',pairingNotes[result.state] || pairingNotes.unverified,
+        result.state==='owner'?'online':'muted'));
+    if(entry.note) info.append(el('p',entry.note,'online'));
+    row.replaceChildren(info);
+    if(/^[0-9a-f]{64}$/.test(result.resetPin)) {
+        const transfer=el('details',''),clear=el('button','清空板上用户数据','warn');
+        clear.disabled=working || !reachable;
+        clear.onclick=()=>clearBoard(entry);
+        transfer.append(el('summary','USB 交接'),clear);
+        row.append(transfer);
+    }
+    const claim=result.state==='empty';
+    if(!claim && result.state!=='owner')return;
+    const action=el('button',claim?'USB 确认认领到本机':'手机配对',claim?'primary':'');
+    action.disabled=working || !reachable;
+    row.append(action);
+    action.onclick=()=>run(claim?'usb.claim':'usb.mobile');
+    if(!claim && typeof result.discoveryEnabled==='boolean') {
+        const enabled=result.discoveryEnabled;
+        info.append(el('small','匿名蓝牙提示'+(enabled?'已开启':'已关闭')+'。开启后仅空闲开机时提示附近手机，最长 120 秒，不授予读取或控制权限。'));
+        const toggle=el('button',enabled?'关闭开机提示':'开启开机提示');
+        toggle.disabled=working || !reachable;
+        toggle.onclick=()=>run('usb.discovery');
+        row.append(toggle);
+    }
+    async function run(operation) {
+        if(working || !reachable || pairing.get(deviceId)!==entry || entry.result!==result)return;
+        const discovery=operation==='usb.discovery';
+        if(discovery && !confirm('确认'+(result.discoveryEnabled?'关闭':'开启')+' '+deviceId+' 的开机蓝牙提示？'))return;
+        working=true;controls();
+        entry.note='';
+        text('status',claim?'正在认领并验证本机凭据…':discovery?'正在保存并回读提示设置…':'正在核对机主授权与光照模块…');
+        const args=claim?{confirm:'CLAIM '+deviceId}:{ownershipId:result.ownershipId,readerId:result.readerId};
+        if(discovery)args.enabled=!result.discoveryEnabled;
+        try {
+            const answer=await rpc(operation,{deviceId,port,arguments:args});
+            if(pairing.get(deviceId)!==entry)return;
+            const state=answer.pairing?.state;
+            if(!claim && (state==='mobile'||state==='noLight')) entry.note=pairingNotes[state];
+            else entry.result=answer.pairing || {state:'unverified'};
+            if(claim && state==='owner') {
+                inventories.delete(deviceId);health.delete(deviceId);
+                text('status','已认领并验证本机凭据。可在下方管理设备。');
+            } else if(discovery && state==='owner')text('status','已从设备确认开机蓝牙提示设置。');
+            else text('status',entry.note || pairingNotes[state] || pairingNotes.unverified);
+        } catch {
+            entry.result={state:claim?'uncertain':'unverified'};
+            text('status',pairingNotes[entry.result.state]);
+        } finally {
+            working=false;
+            if(pairing.get(deviceId)===entry)showPairing(entry);
+            controls();
+        }
+    }
+}
+
+// Use only physical COM endpoints from the existing discovery loop. A fresh
+// snapshot never claims, clears, launches a helper, or writes a phone config.
+function syncPairing(devices,refresh) {
+    if(!localPairing())return;
+    $('quick-pairing').hidden=false;
+    showWireless(devices);
+    const list=$('quick-devices');
+    const attached=devices.filter(d=>protectedC3(d) && /^COM[1-9][0-9]{0,4}$/.test(d.usbPort) &&
+        d.transport!=='adapter' && !d.adapterKind);
+    for(const [id,entry] of pairing) {
+        if(refresh || !attached.some(d=>d.deviceId===id && d.usbPort===entry.port)) {
+            entry.row.remove();pairing.delete(id);
+        }
+    }
+    if(!pairing.size)list.replaceChildren();
+    if(!attached.length)list.append(el('p','二手交接或备用认领时请接 USB 数据线，点「扫描 USB / 局域网」。已绑定设备无法无线清空。','muted'));
+    for(const d of attached) {
+        if(pairing.has(d.deviceId))continue;
+        const deviceId=d.deviceId,port=d.usbPort;
+        const entry={deviceId,port,result:{state:'pending'},row:el('div','','row')};
+        pairing.set(deviceId,entry);list.append(entry.row);showPairing(entry);
+        rpc('usb.probe',{deviceId,port}).then(reply=>reply.pairing).catch(()=>null).then(result=>{
+            if(pairing.get(deviceId)!==entry)return;
+            entry.result=result || {state:'unverified'};
+            showPairing(entry);
+        });
+    }
+}
+
 async function list(scan=false, background=false) {
     const count=++refreshNumber;
     const abort=new AbortController();
@@ -484,6 +682,7 @@ async function list(scan=false, background=false) {
         for (const id of health.keys()) if (!known.has(id)) health.delete(id);
         snapshot=next;
         reachable=true;
+        syncPairing(next.devices,!background);
         text('last-update','网关快照 · '+new Date().toLocaleTimeString());
         render();
     } catch (e) {
@@ -577,7 +776,10 @@ button('refresh',()=>list());button('scan',()=>list(true));button('sensors',show
 button('wifi-scan',async()=>{const r=await manage('wifi.scan');$('networks').replaceChildren();for(const n of r.networks||[]){const o=el('option','');o.value=n.ssid;$('networks').append(o)}text('details',r)});
 button('wifi-save',async()=>{try{text('details',await manage('wifi.configure',{ssid:$('ssid').value,password:$('password').value}));}finally{$('password').value=''}});
 button('reboot',async()=>{if(confirm('重启所选设备？'))text('details',await manage('reboot'))});
-button('factory',async()=>{if(confirm('恢复出厂设置？将清除设备配置，请之后重新读取状态。'))text('details',await manage('factory.reset'))});
+button('factory',async()=>{
+    if(protectedC3(selected))return text('details','请关闭此窗口，刷新设备后在 C3 快速配对中选择「USB 交接」，核对板号并明确确认。');
+    if(confirm('恢复出厂设置？将清除设备配置，请之后重新读取状态。'))text('details',await manage('factory.reset'));
+});
 button('install',async()=>{const f=$('plugin-file').files[0];if(!f||f.size>12288)throw Error('请选择不超过 12 KiB 的插件 JSON');if(!confirm('确认安装此可信插件？'))return;const bytes=new Uint8Array(await f.arrayBuffer()), p=JSON.parse(new TextDecoder().decode(bytes));const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');const r=await node('plugin.begin',{id:p.id,size:bytes.length,sha256:sha});try{for(let offset=0;offset<bytes.length;offset+=512){const hex=Array.from(bytes.slice(offset,offset+512),b=>b.toString(16).padStart(2,'0')).join('');await node('plugin.chunk',{token:r.token,offset,hex})}await node('plugin.commit',{token:r.token})}catch(e){try{await node('plugin.abort',{token:r.token})}catch{}throw e}await plugins()});
 button('enable',async()=>{if(!confirm('保存参数并允许插件执行动作？'))return;await node('plugin.configure',{id:$('plugin-id').value,enabled:true,settings:JSON.parse($('plugin-settings').value)});await plugins()});
 button('disable',async()=>{const p=pluginItems.find(p=>p.id===$('plugin-id').value);if(!p)throw Error('先读取插件');await node('plugin.configure',{id:p.id,enabled:false,settings:p.settings});await plugins()});

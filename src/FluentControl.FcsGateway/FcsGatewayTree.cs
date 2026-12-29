@@ -265,6 +265,7 @@ internal sealed class FcsGatewayTree
                 scope.OwnershipId != label?.OwnershipId || scope.ReaderId != label?.ReaderId)) label = null;
             row["ownershipId"] = scope?.OwnershipId;
             row["readerId"] = scope?.ReaderId;
+            row["controlAllowed"] = scope?.ControlAllowed ?? false;
             row["uploadAllowed"] = scope?.UploadAllowed ?? false;
             row["storageAllowed"] = scope?.StorageAllowed ?? !FcsAccess.Protected(id);
             row["name"] = label?.Name ?? "";

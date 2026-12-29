@@ -31,7 +31,7 @@ internal sealed class FcsUsb : IDisposable
              p[0].Equals("VID_303A", StringComparison.OrdinalIgnoreCase) && p[1].Equals("PID_1001", StringComparison.OrdinalIgnoreCase) ||
              p[0].Equals("VID_1209", StringComparison.OrdinalIgnoreCase) && p[1].Equals("PID_C550", StringComparison.OrdinalIgnoreCase));
     }
-    public static string[] Ports(string selection)
+    public static string[] Ports(string selection, bool c3Only = false)
     {
         if (!ValidPort(selection)) throw new InvalidDataException("Invalid USB port selection.");
         if (!selection.Equals("AUTO", StringComparison.OrdinalIgnoreCase)) return new[] { selection.ToUpperInvariant() };
@@ -40,6 +40,7 @@ internal sealed class FcsUsb : IDisposable
         if (usb is null) return Array.Empty<string>();
         foreach (var device in usb.GetSubKeyNames().Where(Candidate))
         {
+            if (c3Only && !device.StartsWith("VID_303A&PID_1001", StringComparison.OrdinalIgnoreCase)) continue;
             using var key = usb.OpenSubKey(device);
             if (key is null) continue;
             foreach (var instance in key.GetSubKeyNames())
@@ -131,9 +132,31 @@ internal sealed class FcsUsb : IDisposable
         }
         finally { gate.Release(); }
     }
+    public async Task<FcsPairingResult> PairAsync(string selection, string id, string operation, JsonElement arguments, CancellationToken cancel)
+    {
+        if (!FcsAccess.Protected(id) || !Regex.IsMatch(selection, @"\ACOM[1-9][0-9]{0,4}\z", RegexOptions.CultureInvariant))
+            throw new InvalidDataException("Select a discovered C3 on a specific USB port.");
+        await gate.WaitAsync(cancel);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                // Never follow AUTO or another port after a disconnect. Recheck
+                // the selected port, physical ID and grant inside the USB gate.
+                if (!known.TryGetValue(id, out var port) || port != selection || !Ports("AUTO", c3Only: true).Contains(port))
+                    return new FcsPairingResult("changed");
+                using var serial = Open(port);
+                return FcsPairing.Run(FcsAdapters.WindowsDirectory, id, operation, arguments,
+                    (command, payload, access) => Exchange(serial, command, cancel, payload, access));
+            }, cancel);
+        }
+        catch (Exception e) when (FcsPairing.Recoverable(e)) { return new("unverified"); }
+        finally { gate.Release(); }
+    }
     public async Task<UsbManagedReply> ManageAsync(string selection, string deviceId, string op, JsonElement arguments, CancellationToken cancel)
     {
-        if (!Allowed.Contains(op) || !GatewayRegistry.ValidId(deviceId) || !ValidPort(selection))
+        if (!Allowed.Contains(op) || !GatewayRegistry.ValidId(deviceId) || !ValidPort(selection) ||
+            op == "factory.reset" && FcsAccess.Protected(deviceId))
             throw new InvalidDataException("Unsupported USB management request.");
         if (arguments.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null or JsonValueKind.Undefined))
             throw new InvalidDataException("Expected object arguments.");

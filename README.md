@@ -95,7 +95,7 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 2. **焊接与初检**：依照该硬件项目已经核实的公开接线/装配说明操作，检查供电、焊点、短路和绝缘。接线说明随硬件资料维护，Release 不重复列接线表；缺少已核实说明时不要猜 GPIO。
 3. **安装固件**：从 FCSD Release 的 Assets 获取完整包，核对校验文件，按随包说明首次安装并验证设备身份。若该版本要求 Thonny / MicroPython，使用它指定的板型、基础固件和版本；不要把任意 ESP32-C3 当作已确认的 FCS 设备执行恢复。
 4. **打印与装配**：从 FCM 模型目录的 `print/` 取文件，先试打一套并干装，检查 USB、感光孔和焊线空间；先验证读数，再最终固定。通用 3MF 不等于已配置的生产摆盘。
-5. **接入 FC**。使用匹配的开发版时，按[USB 认领指南](docs/fcs-ownership.md)确认板子归属，在 Windows Gateway 管理设备和 Wi-Fi，再回到 FC 自动调节页勾选光照信号。FC 已捆绑兼容 Gateway 时无需再次安装。
+5. **接入 FC**。使用匹配的开发版时，按[快速配对指南](docs/fcs-ownership.md)连接新板的独立热点并认领，在 Windows 本机 Gateway 导入授权，再回到 FC 自动调节页勾选光照信号。FC 已捆绑兼容 Gateway 时无需再次安装。
 6. **验证后启用**：先保持自动调节关闭，确认设备身份、光照读数随遮挡/照明变化、断开后显示离线、重连后恢复；再确认显示器可手动调光，显式开启自动亮度并检查上下限、HDR 限制和手动接管。记录 FC、固件、Gateway（如用）、模型版本及测试结果。
 
 **当前状态：FCSD 尚无已发布附件，因此上述完整下载自制流程尚未开放。** FC 的已发布版本、开发分支功能和未来固件包不能视为同一套已验证组合；公开的完整接线/首次安装资料、首个固件及按需 Gateway 包、实机联调仍需补齐。L7 外壳实物配合及生产摆盘也仍待验证。下载 GitHub 自动生成的 Source code ZIP 不能代替固件包。
@@ -220,7 +220,7 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 2. **Solder and inspect**: follow verified public wiring/assembly instructions for that hardware project; check power, joints, shorts and insulation. Wiring belongs in hardware documentation and is not repeated in Release tables. Do not guess GPIO assignments when verified instructions are missing.
 3. **Install firmware**: download the complete package from FCSD Release Assets, verify its checksums and follow its first-install instructions, including device identity verification. If it requires Thonny / MicroPython, use the specified board, base firmware and version. Do not run FCS recovery on an arbitrary ESP32-C3.
 4. **Print and assemble**: use the FCM project's `print/` files. Trial-print one set and dry-fit it, checking USB access, the light aperture and wire clearance. Verify readings before final bonding. Generic 3MF files are not configured production plates.
-5. **Connect to FC**. With matching preview builds, [claim the board over USB](docs/fcs-ownership.md), configure devices and Wi-Fi in Windows Gateway, then select a light signal in FC's automatic adjustment page. A compatible bundled Gateway needs no separate installation.
+5. **Connect to FC**. With matching preview builds, [claim the board over its private setup network](docs/fcs-ownership.md), import the grant in the local Windows Gateway, then select a light signal in FC's automatic adjustment page. A compatible bundled Gateway needs no separate installation.
 6. **Validate, then enable**: leave automation off initially. Verify device identity, readings that respond to light/shade, offline status after disconnect and recovery after reconnect. Confirm manual monitor brightness control before explicitly enabling automation; check limits, HDR restrictions and manual override. Record the FC, firmware, Gateway (if used) and model versions with test results.
 
 **Current status: FCSD has no published assets, so the complete download-and-build workflow is not available yet.** Released FC versions, development-branch features and future firmware packages are not a single validated combination. Complete public wiring/first-install instructions, initial firmware and any required Gateway packages, and physical end-to-end validation remain pending. L7 physical fit and production plates also need validation. GitHub's generated Source code ZIP is not a firmware package.

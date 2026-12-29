@@ -1,5 +1,11 @@
 # FluentControl 项目结构、开发规范与计划
 
+## C3 无线首次使用与本机快速配对（2026-12-29，未发布）
+
+先读 [认领与交接](docs/fcs-ownership.md)。带独立热点密码的空板可通电无线认领。Windows 本机管理页通过 `access.import` 向已发现设备核验签名的 `/v2/node`，只接受本机机主文件、禁止上传、不覆盖不同授权。USB 备用认领和交接走 FcsPairing、FcsUsb 与同一串口锁。不得自动认领、清空或通过网络重置。USB 清空后新密码仅在本机短时展示。手机配对配置不含设备密钥，FCW 接入工具另行启动。Linux Host、MCP、FC 订阅与刷写权限维持原边界。
+
+检查 `tests/FluentControl.FcsSubscriptions.Tests`、`node tests/fcs-manager/ui.cjs` 及 Windows 构建。真实出厂标签、USB 换板及清空、重启、撤权、多主机和手机扫码待实测。
+
 ## C3 归属隔离（2026-12-29，未发布）
 
 以[认领与交接指南](docs/fcs-ownership.md)和[Gateway 说明](docs/fcs-gateway.md)为准。旧版本的 USB 免绑定、直接打开板上网页、FC 配网向导和匿名获取光照均不适用于当前 C3 预览。

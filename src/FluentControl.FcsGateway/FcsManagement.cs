@@ -8,7 +8,7 @@ internal static class FcsManagement
     {
         protocol = "fcs-gateway/1", managerVersion = 1,
         platform = usb ? "windows" : "linux-host",
-        capabilities = new { usbDiscovery = usb, usbManagement = usb, recovery = usb,
+        capabilities = new { usbDiscovery = usb, usbManagement = usb, usbPairing = usb, recovery = usb,
             gatewayTree = true, lanDiscovery = true, nodeConfiguration = configureNodes, scriptsList = true },
         scriptCommand = usb ? "FluentControl.FcsGateway.exe" : "./FluentControl.FcsHost",
         limitations = usb

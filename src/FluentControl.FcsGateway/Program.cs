@@ -210,6 +210,21 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
     }
     public bool HasLan(string id) => devices.TryGetValue(id, out var e) &&
         !string.IsNullOrEmpty(e.Ip) && DateTimeOffset.UtcNow - e.Seen < TimeSpan.FromMinutes(10);
+    public async Task<FcsPairingResult> PairLanAsync(string id, string operation, JsonElement args, CancellationToken cancel)
+    {
+        if (!FcsAccess.Protected(id)) throw new InvalidDataException("Invalid C3 ID.");
+        if (!HasLan(id)) await DiscoverAsync(cancel);
+        if (!HasLan(id) || !devices.TryGetValue(id, out var peer)) return new("notFound");
+        var ip = peer.Ip;
+        try
+        {
+            var result = await FcsPairing.LanAsync(accessDirectory, id, operation, args,
+                (access, path) => FcsAccess.GetAsync(client, ip, id, path, access, cancel));
+            if (result.State == "imported" && ip == peer.Ip) peer.LanVerified = DateTimeOffset.UtcNow;
+            return result;
+        }
+        catch (Exception e) when (FcsPairing.Recoverable(e)) { return new("unverified"); }
+    }
     // Automatic USB discovery runs every 30 s. Keep the verified COM visible
     // between probes; every actual request still rechecks identity on the port.
     private static bool UsbOnline(Entry e, DateTimeOffset now) =>

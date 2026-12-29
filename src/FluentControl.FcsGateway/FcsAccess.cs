@@ -59,6 +59,23 @@ internal sealed class FcsAccess
         ownerKey = owner == null ? null : Convert.FromHexString(owner);
     }
 
+    internal static FcsAccess ImportOwner(string id, JsonElement grant)
+    {
+        var epoch = grant.GetProperty("ownershipId").GetString();
+        var reader = grant.GetProperty("readerId").GetString();
+        var owner = grant.GetProperty("ownerKey").GetString();
+        var read = grant.GetProperty("readKey").GetString();
+        if (!Protected(id) || grant.EnumerateObject().Count() != 7 || grant.GetProperty("version").GetInt32() != 1 ||
+            grant.GetProperty("deviceId").GetString() != id || grant.GetProperty("upload").ValueKind != JsonValueKind.False ||
+            !Hex(epoch, 32) || !Hex(reader, 32) || !Hex(owner, 64) || !Hex(read, 64) || owner == read) throw Denied();
+        return new(id, new(epoch!, reader!, false, true), read!, owner);
+    }
+
+    internal bool SameOwner(FcsAccess? other) =>
+        other != null && id == other.id && Scope == other.Scope && ownerKey != null && other.ownerKey != null &&
+        CryptographicOperations.FixedTimeEquals(readKey, other.readKey) &&
+        CryptographicOperations.FixedTimeEquals(ownerKey, other.ownerKey);
+
     internal static bool Hex(string? text, int size) => text?.Length == size &&
         text.All(c => c is >= 'a' and <= 'f' or >= '0' and <= '9');
     internal static bool Protected(string id) => id.StartsWith("c3-bh1750-", StringComparison.Ordinal)

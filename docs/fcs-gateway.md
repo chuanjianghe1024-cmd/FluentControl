@@ -1,22 +1,26 @@
 # FCS Gateway 开发预览 / FCS Gateway preview
 
-**新版 C3 先用 USB 认领，再在 Gateway 管理，在 FC 勾选订阅。** 设备出现在列表中只代表已发现。电脑、NAS 或手机接入同一个 Wi-Fi 也要单独获得授权。请先看[认领、增加读者与二手交接](fcs-ownership.md)。以下步骤需要配套的开发版固件和 Gateway，实机验收尚未完成。
+**配套新板通电后可无线认领，在本机 Gateway 导入授权，回到 FC 勾选订阅。** 设备出现在列表中只代表已发现。电脑、NAS 或手机接入同一个 Wi-Fi 也要单独获得授权。请先看[认领、增加读者与二手交接](fcs-ownership.md)。以下步骤需要配套的开发版固件和 Gateway，实机验收尚未完成。
 
-**Claim a new C3 over USB, manage it in Gateway, then select a subscription in FC.** Discovery alone gives no access. Each computer, NAS or phone needs its own grant, even on the same Wi-Fi network. Start with [ownership and transfer](fcs-ownership.md). These instructions require matching preview builds and await physical testing.
+**Claim a provisioned C3 wirelessly, import its grant in Gateway and select a subscription in FC.** Discovery alone gives no access. Each computer, NAS or phone needs its own grant, even on the same Wi-Fi network. Start with [ownership and transfer](fcs-ownership.md). These instructions require matching preview builds and await physical testing.
 
 ## 首次接入
 
-1. 确认板子已装配套 FCS 固件。插入 USB 数据线，核对 COM 口，退出 Thonny、FC 及其他串口工具。若 Gateway 正在扫描，先运行 `FluentControl.FcsGateway.exe --stop`。
-2. 在 FC 仓库根目录使用 Python 和 `pyserial` 运行下方命令。将 `COM7` 换成实际端口。第一条只检查状态。**仅在状态为 `unclaimed` 时运行第二条**，将示例 ID 替换为刚读出的完整 ID。
+1. 带独立标签的新板通电后，用系统相机扫机身 Wi-Fi 码或手动连接 `FCS-xxxxxx`，打开 `http://192.168.4.1`。核对板号，确认认领，保存私有机主 JSON 后配网。无需账户或 USB。
+2. 电脑和板子接入同一局域网。在 FC 打开本机 FCS 设备管理 → C3 快速配对，选择文件并点“验证并导入本机”。若改用 USB，核对空板和端口后点“USB 确认认领到本机”。
 3. 用同一个 Windows 用户启动 `FluentControl.FcsGateway.exe --manage`，或在 FC 打开“FCS 设备管理”。选择本机 Gateway 和对应设备，读取传感器清单，按需配置 Wi-Fi 或安装模块。回到 FC 自动调节页勾选可读的光照信号 `illuminance`（`lx`）。取消勾选只停止该订阅。
 4. 使用另一台 Gateway 时，由所有者经 USB 单独签发读者文件。只把该文件交给获准的主机。不要复制所有者文件或整个数据目录。默认读者只看实时值，不能管理设备、持久化或上传。明确允许上传的读者仍没有 USB 控制权。
 
 ## First connection
 
-1. Use a C3 running matching FCS firmware. Connect a USB data cable, check the port and close Thonny, FC and other serial tools. Stop a scanning Gateway with `FluentControl.FcsGateway.exe --stop`.
-2. Run the commands below from the FC repository with Python and `pyserial`. Replace `COM7` with your port. The first command reads status only. **Run the second command only for `unclaimed`** and substitute the complete ID reported by the first.
+1. Power on a new labelled board. Scan its Wi-Fi code or use its unique password to join `FCS-xxxxxx`. Visit `http://192.168.4.1`, verify the ID, claim it, save the private owner JSON and set up Wi-Fi.
+2. Connect the PC and board to the same LAN. Open FC’s local FCS manager, choose the owner file and select “验证并导入本机” under C3 quick pairing. Alternatively, verify the empty board and COM port and use the USB claim button.
 3. Start `FluentControl.FcsGateway.exe --manage` under the same Windows account or open FCS device management in FC. Select the local Gateway and the device. Inspect sensors, configure Wi-Fi or install modules there. In FC, select a readable `illuminance` signal in `lx` under automatic adjustment. Clearing the checkbox only ends the subscription.
 4. Issue a separate reader grant over USB for each additional Gateway. Transfer only that grant, keeping the owner file and data directory private. A default reader gets live values only. An upload-enabled reader can store and forward readings but still cannot control the board over USB.
+
+备用命令行方式需要 Python 和 `pyserial`。先关闭串口工具、FC 和 Gateway，替换实际端口和板号。仅在 `unclaimed` 时执行第二条。
+
+For the optional Python and `pyserial` workflow, close other serial tools, FC and Gateway first. Replace the port and board ID. Only run the second command for an unclaimed board.
 
 ```powershell
 python tools/gateway-adapters/ownership_usb.py --port COM7 status

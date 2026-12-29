@@ -4,6 +4,7 @@ using System.Text.Json;
 
 int passed = 0;
 void Check(bool yes, string name) { if (!yes) throw new Exception(name); Console.WriteLine("PASS " + name); passed++; }
+PairingChecks.Run(Check);
 var key = new { deviceId = "c3-test", sensorId = "ambient", signalId = "illuminance" };
 JsonElement Args(string? cursor = null, int wait = 1500, object? signals = null) => JsonSerializer.SerializeToElement(new {
     signals = signals ?? new[] { key }, cursor, waitMilliseconds = wait });

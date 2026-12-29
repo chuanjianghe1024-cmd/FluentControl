@@ -200,6 +200,24 @@ internal static class FcsGatewayCommands
                         signalId = signal, unit = "lx", value = reading.Lux,
                         timestamp = reading.Timestamp, transport = via });
                 }
+                case "access.import":
+                case "access.mobile":
+                {
+                    if (root.EnumerateObject().Any(p => p.Name is not ("operation" or "deviceId" or "arguments")))
+                        throw new InvalidDataException("Invalid local grant request.");
+                    return new(new { protocol = Protocol, pairing = await registry.PairLanAsync(identity, op, arguments, cancel) });
+                }
+                case "usb.probe":
+                case "usb.clear":
+                case "usb.claim":
+                case "usb.mobile":
+                case "usb.discovery":
+                {
+                    if (root.EnumerateObject().Any(p => p.Name is not ("operation" or "deviceId" or "port" or "arguments")))
+                        throw new InvalidDataException("Invalid pairing request.");
+                    var pairing = await usb.PairAsync(port, identity, op, arguments, cancel);
+                    return new(new { protocol = Protocol, pairing });
+                }
                 case "usb.discover":
                 {
                     var items = await usb.DiscoverAsync(port, cancel);

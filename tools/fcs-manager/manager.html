@@ -28,6 +28,11 @@ nav,.bar{flex-wrap:wrap;margin:14px 0}
 nav{margin-bottom:6px}
 #disconnect{margin-left:auto}
 #status{min-height:24px;margin:8px 0;font-size:14px}
+#quick-pairing{border:1px solid var(--stroke);border-radius:14px;background:var(--paper);padding:16px 20px;margin-bottom:16px}
+#quick-pairing h2{font-size:17px}
+#quick-pairing p{font-size:14px;margin-top:4px}
+#quick-pairing .row{border-top:1px solid var(--stroke);padding-top:12px;margin-top:12px}
+#quick-pairing .row>div{flex:1 1 260px}
 .muted,small,label{color:var(--muted);font-size:14px}
 .warn,.offline{color:var(--warn)}
 .online{color:var(--green)}
@@ -142,6 +147,23 @@ fieldset:disabled{opacity:.8}
 <button id="recover">USB 重装设备</button><button id="add-node" hidden>添加局域网设备</button><button id="disconnect" hidden>断开管理连接</button>
 </nav>
 <p id="status" role="status"></p>
+<section id="quick-pairing" aria-labelledby="quick-title" hidden>
+<h2 id="quick-title">C3 快速配对</h2>
+<p>新板只需通电。用系统相机扫机身 Wi-Fi 码，或按标签密码连接 FCS-xxxxxx。打开 http://192.168.4.1 核对板号，认领、保存授权文件并配网。</p>
+<p class="muted">电脑与设备连到同一局域网后，在下方导入机主 JSON。只保存在本机 Gateway 的私有 access 目录。匿名使用仅限本机和获授权的局域网，不上传云端。请勿分享授权文件或保存在云盘。</p>
+<div class="bar"><input type="file" id="owner-file" aria-label="机主授权文件" accept=".json,application/json">
+<button class="primary" id="owner-import">验证并导入本机</button></div>
+<p id="owner-result" role="status"></p>
+<div id="quick-lan"></div>
+<div id="quick-devices" aria-live="polite"></div>
+</section>
+<dialog id="reset-secret" aria-labelledby="reset-title">
+<h2 id="reset-title">已清空 · 新热点密码</h2>
+<p>旧标签密码已失效。请在安全处记下新密码，等设备重启后连接热点，10 分钟内到 http://192.168.4.1 重新认领。</p>
+<p>此处仅显示一次，60 秒后或切换页面即清除。</p>
+<p id="reset-ssid"></p><strong id="reset-password"></strong>
+<p><button id="secret-close">已记下，关闭</button></p>
+</dialog>
 <main id="devices" hidden>
 <aside>
 <div class="row"><h2>资源目录</h2>

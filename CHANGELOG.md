@@ -1,5 +1,10 @@
 # 更新记录
 
+## Unreleased — C3 快速配对 / C3 quick pairing
+
+- 配套空板可按标签无线认领。Windows 本机 Gateway 校验并导入授权，保留 USB 认领和二手交接，机主可选开机蓝牙提示及手机只读光照配对。无需登录，不自动启用云同步。见[认领与交接](docs/fcs-ownership.md)。
+- Claim a provisioned new board over its private setup network. The local Windows manager verifies the exported grant, supports optional USB claiming and physical transfer, and lets the owner prepare a read-only mobile light feed or opt into a brief Bluetooth startup hint. No account required. Physical validation is pending.
+
 ## Unreleased — C3 归属与二手交接 / C3 ownership and resale
 
 - 新增[离线 USB 认领与交接](docs/fcs-ownership.md)。新固件关闭匿名读数，检测到 Wi-Fi 断开或重连时清除板上采样缓存。交接时确认清空板上用户数据，再重新认领。硬件编号不变，旧授权无法读取新数据。
