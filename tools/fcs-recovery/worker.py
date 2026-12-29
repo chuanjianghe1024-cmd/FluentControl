@@ -55,6 +55,14 @@ def operate(esp, api, image=None, expected=None):
         validate_image(image)
         if not expected or identity['identity'] != expected:
             raise ValueError('Device changed since verification. No erase performed.')
+        # esptool 5.1.0 write_flash can reopen the COM port and replay the
+        # entire image after a serial error. The replacement connection would
+        # not be identity-checked. connect_attempts only covers initial sync.
+        if type(getattr(esp, 'WRITE_FLASH_ATTEMPTS', None)) is not int:
+            raise ValueError('Unsupported loader retry policy. No erase performed.')
+        esp.WRITE_FLASH_ATTEMPTS = 1
+        if esp.WRITE_FLASH_ATTEMPTS != 1:
+            raise ValueError('Cannot disable write retries. No erase performed.')
         # Re-read immediately before the first destructive command; no reconnect/retry.
         validate_marker(api.read_flash(esp, OFFSET, SIZE, no_progress=True), mac)
         api.erase_region(esp, 0, OFFSET)

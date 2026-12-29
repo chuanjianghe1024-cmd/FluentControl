@@ -10,7 +10,8 @@ using System.Text.Json.Serialization;
 internal sealed record FcsPairingResult(string State, string? OwnershipId = null, string? ReaderId = null,
     bool? DiscoveryEnabled = null, string? ResetPin = null, string? ApSsid = null, string? SetupPassword = null,
     string? GatewaySsid = null, bool? GatewayEnabled = null, bool? GatewayActive = null, int NameIndex = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GatewayPassword = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GatewayPassword = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReclaimPin = null)
 {
     public override string ToString() => State;
 }
@@ -131,9 +132,37 @@ internal static class FcsPairing
         return new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, FileOptions.None, acl);
     }
 
+    // Bind an explicit local confirmation to the exact old owner file. The
+    // browser gets no key material or persistent fingerprint. A restart, edit
+    // or change of reader requires a new probe and a new confirmation.
+    private static readonly byte[] PinKey = RandomNumberGenerator.GetBytes(32);
+
+    private static string FilePin(string path)
+    {
+        Require((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0);
+        using var file = File.OpenRead(path);
+        Require(file.Length is > 0 and <= 2048);
+        return Convert.ToHexString(HMACSHA256.HashData(PinKey, file)).ToLowerInvariant();
+    }
+
+    private static string? ReclaimCandidate(string directory, string id, out FcsScope? previous)
+    {
+        previous = null;
+        try
+        {
+            var path = Path.Combine(directory, "access", id + ".json");
+            var pin = FilePin(path);
+            var access = FcsAccess.Load(directory, id, usb: true);
+            if (access == null || FilePin(path) != pin) return null;
+            previous = access.Scope;
+            return pin;
+        }
+        catch (Exception e) when (Recoverable(e)) { return null; }
+    }
+
     // Reserve and flush a private file before requesting the one-time grant.
-    // No replacement of existing credentials, even if the board has been reset.
-    private static void Save(string directory, string name, bool replace, Func<JsonElement> obtain)
+    // LAN imports and ordinary claims must never overwrite existing grants.
+    private static void Save(string directory, string name, bool replace, Func<JsonElement> obtain, string? reclaimPin = null)
     {
         Require(Path.IsPathFullyQualified(directory) && !new Uri(directory).IsUnc);
         if (OperatingSystem.IsWindows())
@@ -149,7 +178,8 @@ internal static class FcsPairing
                 (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
                  UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) == 0);
         var path = Path.Combine(directory, name);
-        if (Path.Exists(path)) Require(replace && (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0);
+        if (reclaimPin != null) Require(!replace && FilePin(path) == reclaimPin);
+        else if (Path.Exists(path)) Require(replace && (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0);
         Require(new FileInfo(path).LinkTarget == null);
         var temp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".tmp");
         using var output = CreatePrivate(temp);
@@ -163,7 +193,26 @@ internal static class FcsPairing
             output.Write(payload);
             output.Flush(true);
             output.Dispose();
-            File.Move(temp, path, replace);
+            if (reclaimPin == null) File.Move(temp, path, replace);
+            else
+            {
+                // Recheck the file actually moved, not just its path before the
+                // serial exchange. Never overwrite a concurrent new credential.
+                var retired = temp + ".old";
+                Require(FilePin(path) == reclaimPin);
+                File.Move(path, retired);
+                try
+                {
+                    Require(FilePin(retired) == reclaimPin);
+                    File.Move(temp, path);
+                }
+                catch
+                {
+                    File.Move(retired, path);
+                    throw;
+                }
+                File.Delete(retired);
+            }
         }
         finally
         {
@@ -176,13 +225,20 @@ internal static class FcsPairing
     {
         Require(FcsAccess.Protected(id));
         Unique(args);
+        string? reclaimPin = null;
         switch (operation)
         {
             case "usb.probe":
                 Require(args.ValueKind == JsonValueKind.Undefined);
                 break;
             case "usb.claim":
-                Require(args.EnumerateObject().Count() == 1 && args.GetProperty("confirm").GetString() == "CLAIM " + id);
+                if (args.TryGetProperty("reclaimPin", out var supplied))
+                {
+                    reclaimPin = supplied.GetString();
+                    Require(args.EnumerateObject().Count() == 2 && FcsAccess.Hex(reclaimPin, 64) &&
+                        args.GetProperty("confirm").GetString() == "RECLAIM " + id);
+                }
+                else Require(args.EnumerateObject().Count() == 1 && args.GetProperty("confirm").GetString() == "CLAIM " + id);
                 break;
             case "usb.clear":
                 Require(args.EnumerateObject().Count() == 2 && args.GetProperty("confirm").GetString() == "ERASE " + id &&
@@ -236,7 +292,15 @@ internal static class FcsPairing
         {
             var folder = Path.Combine(directory, "access");
             var name = id + ".json";
-            if (Path.Exists(Path.Combine(folder, name))) return new("stale");
+            FcsScope? previous = null;
+            if (Path.Exists(Path.Combine(folder, name)))
+            {
+                if (operation == "usb.probe")
+                    return new("stale", ReclaimPin: ReclaimCandidate(directory, id, out _));
+                if (reclaimPin == null) return new("stale");
+                if (ReclaimCandidate(directory, id, out previous) != reclaimPin) return new("changed");
+            }
+            else if (reclaimPin != null) return new("changed");
             if (operation != "usb.claim") return new("empty");
             var sent = false;
             try
@@ -246,8 +310,10 @@ internal static class FcsPairing
                     sent = true;
                     var grant = Grant(exchange, id, challenge!);
                     owner = grant.GetProperty("ownershipId").GetString();
+                    if (previous != null)
+                        Require(owner != previous.OwnershipId && grant.GetProperty("readerId").GetString() != previous.ReaderId);
                     return grant;
-                });
+                }, reclaimPin);
             }
             catch (Exception e) when (Recoverable(e)) { return new(sent ? "uncertain" : "storage"); }
         }

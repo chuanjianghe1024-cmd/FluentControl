@@ -11,6 +11,8 @@
 
 **备用 USB 认领。** 仅对已安装支持认领固件的空板，接入 USB 数据线，核对“C3 快速配对”中的板号、COM 口和状态，点“USB 确认认领到本机”。Gateway 重新验证板号和空板状态，预检本机私有目录，保存机主文件，再用该文件签名核对读者。断线或保存失败时先刷新核对，不会自动重复认领或清空。裸芯片和来源不明的板子不能直接认领或因此取得刷写权限。
 
+**同一电脑重新认领。** USB 清空或重装后，请等设备重启，重新扫描并核对 COM 口和完整板号。若空板对应的旧机主文件仍在本机，点“USB 重新认领”，按提示输入完整板号。只有确认有权替换这块板的旧机主文件时才继续。Gateway 再次检查空板和旧文件，获取新归属和读者后仅替换该板凭据并验证机主。不会删除历史或为新归属沿用旧订阅，请在 FC 重新勾选。若提示状态变化或结果未确认，先重新扫描，切勿直接重复清空。只读授权、文件损坏或板号不匹配时不提供此按钮。无线导入仍不会覆盖其他凭据。
+
 **手机扫码。** 选中已授权、可读取 `ambient-01 / illuminance / lx` 的设备，点“手机配对”。本机核对权限并替换 `FCS_DATA/mobile-quick.json`，仅包含这一条信号的配置，`allowUpload=false`，无设备密钥。关闭旧接入工具，解压 FCW 的 `FCS-Mobile-Quick-Windows` 测试附件，以同一用户运行 `FCS-Mobile-Quick.exe`，在同一局域网用手机应用扫描工具提供的邀请码。设备出厂 Wi-Fi 码用于连热点，不能给手机应用授予订阅。管理页不会执行下载目录中的程序。
 
 **匿名开机提示。** 新固件机主在 USB 验证通过后，可选“开启开机提示”并确认。仅在空闲启动时发送最长 120 秒的匿名蓝牙提示。默认关闭，已配网、正在采样或存在其他无线任务时不保证提示。它不授权读数、控制或重置。
@@ -64,7 +66,7 @@ python $tool --port $port status
 
 ## 2. 仅在交接或确认放弃原设置时清空
 
-**不可撤销。** 这一步会删除本板 Wi-Fi、密钥、授权、模块绑定、插件及规则、网桥配置和样本。板号、FCS 制造标记与已装固件保留。无需原机主密码，无法借此读取或迁移原资料。任何能物理操作 USB 的人也能执行此清除，妥善保管设备。
+**不可撤销。** 这一步会删除本板 Wi-Fi、密钥、授权、用户模块绑定、插件及规则、网桥配置和样本。配套固件仅按本板有效的出厂光照地址重建标准 BH1750 预设。无预设、旧版未保存出厂地址或完整重装后，须手动安装。板号、FCS 制造标记与已装固件保留。无需原机主密码，无法借此读取或迁移原资料。任何能物理操作 USB 的人也能执行此清除，妥善保管设备。
 
 ```powershell
 $id = "c3-bh1750-010203040506"
@@ -127,5 +129,7 @@ C3 检测到 Wi-Fi 断开、重连或 IP 变化，以及主动重新配网时，
 ## English quick reference
 
 Use the matching preview firmware. Run `status` on a physical USB port. Claim only an unclaimed board. To take over an authorized second-hand board, confirm the complete hardware ID, erase it offline and wait for an unclaimed reboot. This destroys FCS user settings on the board. Reinstall trusted firmware first if its origin is uncertain. A new claim generates fresh credentials. Issue one reader file per Gateway and revoke it after temporary use. Keep owner credentials private. Uploads and remote actions need additional configuration.
+
+On the same PC, rescan after a USB wipe or reinstall. If an unclaimed board still has a matching previous owner file on this PC, use the explicit USB reclaim action and type the full board ID. This replaces only that credential. Select the signal again in FC. Discovery, wiping and LAN import never replace a different grant.
 
 A detected Wi-Fi reconnect drops board samples but retains the owner. A stranger cannot force a wipe over the network. Until the board is cleared it can still communicate with previously authorized Gateways. Retire any old cloud link separately. HTTP payloads are authenticated but unencrypted. Use a private LAN. No physical hardware acceptance or online deployment is implied.

@@ -4,6 +4,8 @@
 
 先读 [认领与交接](docs/fcs-ownership.md)。带独立热点密码的空板可通电无线认领。Windows 本机管理页通过 `access.import` 向已发现设备核验签名的 `/v2/node`，只接受本机机主文件、禁止上传、不覆盖不同授权。USB 备用认领和交接走 FcsPairing、FcsUsb 与同一串口锁。不得自动认领、清空或通过网络重置。USB 清空保留每板独立的热点名称和密码，清除家庭 Wi-Fi 和机主密钥，空板配对密码为 10 位随机字符或兼容旧 32 位小写 hex。每次认领另生成网关热点和 20 位随机小写 hex 密码，默认关闭。签名 USB `ownership.gateway` 只由本机管理页显式触发，启停不回显密码，查看限时清除。新版 SSID 按完整板号校验，兼容旧 FCS-xxxxxx。手机配对配置不含设备密钥，FCW 接入工具另行启动。Linux Host、MCP、FC 订阅与刷写权限维持原边界。
 
+同机 USB 清空或重装后，原机主文件仅允许通过空板的显式“USB 重新认领”替换。usb.probe 返回进程内绑定该旧文件的 reclaimPin，usb.claim 另需 RECLAIM 和完整板号。再次校验板号、空板、凭据一致性及新归属。仅读文件、自动扫描、普通认领、清空和 LAN 导入均不能替换旧授权。交接后重选订阅。实机验证待完成。
+
 批量标签支持可选 `nameIndex`（0–65535，省略为 0），只参与首配名称，网关中段仍绑定实际归属。检查 `tests/FluentControl.FcsSubscriptions.Tests`、`node tests/fcs-manager/ui.cjs` 及 Windows 构建。真实出厂标签、USB 换板及清空、重启、撤权、多主机和手机扫码待实测。
 
 ## C3 归属隔离（2026-12-29，未发布）

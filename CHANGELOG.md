@@ -2,6 +2,10 @@
 
 ## Unreleased — C3 快速配对 / C3 quick pairing
 
+- Windows USB 恢复在擦除前检查并关闭底层写入重连。写入中断后须重新验板。
+- Windows recovery disables write retries before erasing. Recheck the board after an interrupted write.
+- Windows 本机管理页支持在清空或重装后通过 USB 重新认领空板。核对并输入完整板号后仅替换对应的旧机主文件，旧订阅不会继承。实机验证待完成。
+- On Windows, explicitly reclaim a wiped or reinstalled C3 over USB by entering its full ID. Only the matching previous owner file can be replaced. Old subscriptions do not transfer. Physical validation is pending.
 - 交接清空后，新板保留每板固定配对热点和密码，删除原家庭 Wi-Fi 和机主授权。另有每次归属专用的网关热点，默认关闭，仅机主可从本机 USB 管理页查看密码、启用或关闭。
 - The latest firmware retains the per-board setup network and password across handovers. Home Wi-Fi settings and owner grants are cleared. The separate per-ownership gateway hotspot is off by default. The owner can view credentials, enable it or disable it from the local USB manager.
 - 配套空板可按标签无线认领。Windows 本机 Gateway 校验并导入授权，保留 USB 认领和二手交接，机主可选开机蓝牙提示及手机只读光照配对。无需登录，不自动启用云同步。见[认领与交接](docs/fcs-ownership.md)。

@@ -182,6 +182,45 @@ internal static class PairingChecks
             check(Import(new string('8',64)).State == "stale" && File.ReadAllText(file).Contains(admin), "never replace a different local key");
             check(FcsPairing.LanAsync(directory, id, "access.mobile", Json(pin), Lan).GetAwaiter().GetResult().State == "mobile",
                 "wireless mobile selection requires the pinned primary reader and fresh lux");
+
+            // Same PC after USB erase or a complete firmware reinstall.
+            var original = File.ReadAllText(file);
+            var other = Path.Combine(Path.GetDirectoryName(file)!, "c3-bh1750-060504030201.json");
+            File.WriteAllText(other, "other-device");
+            badGrant = false;
+            epoch = owner;
+            check(Run("usb.clear", clear).State == "cleared" && File.ReadAllText(file) == original,
+                "transfer alone never changes a local credential");
+            var stale = Run("usb.probe");
+            check(stale.State == "stale" && FcsAccess.Hex(stale.ReclaimPin, 64) && stale.ResetPin == null &&
+                !JsonSerializer.Serialize(stale).Contains(admin) && File.ReadAllText(file) == original && claims == 2,
+                "empty board offers private confirmation without modifying old grant");
+            var reclaim = new { confirm = "RECLAIM " + id, reclaimPin = stale.ReclaimPin };
+            Reject(() => Run("usb.claim", new { claim.confirm, reclaim.reclaimPin }), "ordinary claim cannot replace");
+            Reject(() => Run("usb.claim", new { confirm = "RECLAIM other", reclaim.reclaimPin }), "reclaim exact ID");
+            epoch = reader;
+            check(Run("usb.claim", reclaim).State == "changed" && claims == 2, "refuse newly bound device");
+            epoch = "";
+            File.WriteAllText(file, original.Replace(admin, new string('6',64)));
+            check(Run("usb.claim", reclaim).State == "changed" && claims == 2, "refuse rotated key, even with same scope");
+            File.WriteAllText(file, original.Replace(id, "c3-bh1750-060504030201"));
+            check(Run("usb.probe").ReclaimPin == null && Run("usb.claim", reclaim).State == "changed" && claims == 2,
+                "wrong credential identity cannot offer or accept replacement");
+            File.WriteAllText(file, original);
+            check(Run("usb.claim", reclaim).State == "uncertain" && File.ReadAllText(file) == original && claims == 3,
+                "reused ownership is not a new grant");
+            epoch = "";
+            owner = new string('1',32);
+            reader = new string('2',32);
+            admin = new string('3',64);
+            read = new string('4',64);
+            var replaced = Run("usb.claim", reclaim);
+            check(replaced.State == "owner" && replaced.OwnershipId == owner && replaced.ReaderId == reader &&
+                File.ReadAllText(file).Contains(admin) && File.ReadAllText(other) == "other-device" &&
+                Directory.GetFiles(Path.GetDirectoryName(file)!).Length == 2 && claims == 4,
+                "explicit USB reclaim verifies fresh owner and changes only this board");
+            epoch = "";
+            check(Run("usb.claim", reclaim).State == "changed" && claims == 4, "old confirmation cannot be reused");
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

@@ -476,7 +476,7 @@ function render() {
 const pairingNotes = {
     pending:'正在核对设备与本机授权…',
     empty:'新设备或已清空。可按上方提示无线认领，也可通过 USB 将机主凭据直接保存到本机。',
-    stale:'设备已清空，本机仍有旧凭据。请先妥善移走 access 下对应板号的 JSON 文件，再刷新。不会覆盖原文件。',
+    stale:'设备为空板，本机仍有旧凭据。仅在确认本机有权处置旧机主文件时重新认领。若没有重新认领按钮，请单独核对 access 下对应板号的文件。',
     owner:'已验证本机机主，可在设备树中管理并在 FC 勾选订阅。手机配对只准备此设备的光照分享配置，会替换上次选择。',
     reader:'本机只有读者凭据，不能通过 USB 管理或转授手机，请联系机主。',
     foreign:'设备已有机主，本机没有匹配的授权。借用请联系机主。若已购入，先按交接指南在可信电脑上通过 USB 核对完整板号，明确清空，重启后再认领。',
@@ -649,10 +649,11 @@ function showPairing(entry) {
         transfer.append(el('summary','USB 交接'),clear);
         row.append(transfer);
     }
-    const claim=result.state==='empty';
+    const reclaim=result.state==='stale' && /^[0-9a-f]{64}$/.test(result.reclaimPin);
+    const claim=result.state==='empty' || reclaim;
     if(!claim && result.state!=='owner')return;
     if(!claim)info.append(gatewayHotspot(entry));
-    const action=el('button',claim?'USB 确认认领到本机':'手机配对',claim?'primary':'');
+    const action=el('button',reclaim?'USB 重新认领':claim?'USB 确认认领到本机':'手机配对',reclaim?'warn':claim?'primary':'');
     action.disabled=working || !reachable;
     row.append(action);
     action.onclick=()=>run(claim?'usb.claim':'usb.mobile');
@@ -665,13 +666,15 @@ function showPairing(entry) {
         row.append(toggle);
     }
     async function run(operation) {
-        if(working || !reachable || pairing.get(deviceId)!==entry || entry.result!==result)return;
+        if(working || !reachable || !localPairing() || pairing.get(deviceId)!==entry || entry.result!==result)return;
+        if(reclaim && prompt('将替换本机这块板的旧机主文件，旧订阅不会继承。请核对 '+port+' 的实物，手动输入完整板号 '+deviceId)!==deviceId)return;
         const discovery=operation==='usb.discovery';
         if(discovery && !confirm('确认'+(result.discoveryEnabled?'关闭':'开启')+' '+deviceId+' 的开机蓝牙提示？'))return;
         working=true;controls();
         entry.note='';
         text('status',claim?'正在认领并验证本机凭据…':discovery?'正在保存并回读提示设置…':'正在核对机主授权与光照模块…');
-        const args=claim?{confirm:'CLAIM '+deviceId}:{ownershipId:result.ownershipId,readerId:result.readerId};
+        const args=reclaim?{confirm:'RECLAIM '+deviceId,reclaimPin:result.reclaimPin}:
+            claim?{confirm:'CLAIM '+deviceId}:{ownershipId:result.ownershipId,readerId:result.readerId};
         if(discovery)args.enabled=!result.discoveryEnabled;
         try {
             const answer=await rpc(operation,{deviceId,port,arguments:args});

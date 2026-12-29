@@ -6,7 +6,7 @@ module.exports=async function pairing(browser) {
     const calls=[],errors=[],base='http://127.0.0.1:18768';
     const deviceId='c3-bh1750-010203040506',port='COM4';
     const ownershipId='a'.repeat(32),readerId='b'.repeat(32);
-    let state='empty',discoveryEnabled=false,reject=false,imported=false;
+    let state='empty',discoveryEnabled=false,reject=false,imported=false,reclaimPin;
     const resetPin='c'.repeat(64),setupPassword='ABC23456HJ',gatewayPassword='e'.repeat(20);
     const devices=[{deviceId,usbPort:port,status:'online',transport:'usb'},
         {deviceId:'c3-bh1750-060504030201',status:'online',transport:'lan'},
@@ -51,7 +51,7 @@ module.exports=async function pairing(browser) {
                 return route.fulfill({json:{pairing:{state:'gateway',gatewaySsid:'FC-WO-PNY-JU',nameIndex:1,
                     gatewayEnabled:action==='enable',gatewayActive:false,...action==='show'?{gatewayPassword}:{}}}});
             } else if(q.operation==='usb.claim') {
-                assert.deepEqual(q.arguments,{confirm:'CLAIM '+deviceId});
+                assert.deepEqual(q.arguments,reclaimPin?{confirm:'RECLAIM '+deviceId,reclaimPin}:{confirm:'CLAIM '+deviceId});
                 if(reject)return route.abort();
                 state='owner';
             } else if(q.operation==='usb.discovery') {
@@ -61,7 +61,7 @@ module.exports=async function pairing(browser) {
                 assert.deepEqual(q.arguments,{ownershipId,readerId});
                 return route.fulfill({json:{pairing:{state:'mobile'}}});
             } else assert.equal(q.operation,'usb.probe');
-            r.pairing=state==='owner'?{state,ownershipId,readerId,discoveryEnabled,resetPin}:{state};
+            r.pairing=state==='owner'?{state,ownershipId,readerId,discoveryEnabled,resetPin}:{state,reclaimPin};
         }
         return route.fulfill({json:r});
     });
@@ -140,6 +140,20 @@ module.exports=async function pairing(browser) {
         assert.equal(count('usb.clear'),1);
         await page.locator('#secret-close').click();
         assert.ok(!(await page.content()).includes(setupPassword));
+        state='stale';reclaimPin='f'.repeat(64);
+        await page.locator('#refresh').click();
+        const reclaim=quick.getByRole('button',{name:'USB 重新认领'});
+        await reclaim.waitFor();
+        assert.equal(count('usb.claim'),2);
+        assert.ok(!(await page.content()).includes(reclaimPin));
+        page.once('dialog',dialog=>dialog.accept('wrong-board'));
+        await reclaim.click();
+        assert.equal(count('usb.claim'),2);
+        page.once('dialog',dialog=>dialog.accept(deviceId));
+        await reclaim.click();
+        await quick.getByRole('button',{name:'手机配对'}).waitFor();
+        assert.equal(count('usb.claim'),3);
+        assert.equal(count('usb.clear'),1);
         assert.equal(count('access.import'),0);
         await page.locator('#owner-file').setInputFiles({name:'owner.json',mimeType:'application/json',
             buffer:Buffer.from(JSON.stringify({deviceId:devices[1].deviceId,ownerKey:'private-fixture'}))});

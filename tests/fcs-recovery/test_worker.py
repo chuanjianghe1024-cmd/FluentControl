@@ -21,6 +21,7 @@ def image():
 
 class Fake:
     CHIP_NAME='ESP32-C3'; secure_download_mode=False
+    WRITE_FLASH_ATTEMPTS = 2  # esptool 5.1.0 reconnects and writes again by default.
     def __init__(self): self.data=marker(); self.calls=[]; self.mac=MAC; self.size='4MB'; self.fail=False
     def get_secure_boot_enabled(self): return False
     def get_flash_encryption_enabled(self): return False
@@ -31,9 +32,11 @@ class Fake:
         return self.data
     def erase_region(self,esp,offset,size):
         assert esp is self and (offset,size)==(0,w.OFFSET)
+        assert esp.WRITE_FLASH_ATTEMPTS == 1
         self.calls.append('erase')
     def write_flash(self,esp,parts,**kw):
         assert esp is self and parts[0][0]==0 and len(parts[0][1])<=0x200000
+        assert esp.WRITE_FLASH_ATTEMPTS == 1
         self.calls.append('write')
         if self.fail: raise OSError('Disconnected')
     def verify_flash(self,esp,parts,**kw): self.calls.append('verify')
@@ -55,8 +58,21 @@ class RecoveryTests(unittest.TestCase):
         self.reject(Fake(),data=image()+b'\0'*0x200000)
     def test_probe_has_no_writes_and_recovery_preserves_marker(self):
         f=Fake(); before=f.data; result=w.operate(f,f); self.assertEqual(f.calls,[])
+        self.assertEqual(f.WRITE_FLASH_ATTEMPTS, 2)
         w.operate(f,f,image(),result['identity'])
         self.assertEqual(f.calls,['erase','write','verify']); self.assertEqual(f.data,before)
+        self.assertEqual(f.WRITE_FLASH_ATTEMPTS, 1)
+        self.assertEqual(Fake.WRITE_FLASH_ATTEMPTS, 2)
+    def test_missing_or_ineffective_retry_control_refuses_before_erase(self):
+        class Unsupported(Fake):
+            @property
+            def WRITE_FLASH_ATTEMPTS(self):
+                raise AttributeError('No retry control')
+        class Ignored(Fake):
+            WRITE_FLASH_ATTEMPTS = property(lambda self: 2, lambda self, value: None)
+        for loader in (Unsupported, Ignored):
+            with self.subTest(loader=loader):
+                self.reject(loader())
     def test_interrupted_write_preserves_identity_and_does_not_retry(self):
         f=Fake(); f.fail=True
         with self.assertRaises(OSError): w.operate(f,f,image(),hashlib.sha256(f.data).hexdigest())
