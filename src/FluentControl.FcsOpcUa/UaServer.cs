@@ -63,6 +63,7 @@ internal sealed class ResourceManager : CustomNodeManager2
     public const string NamespaceUri = "urn:fluentcontrol:fcs:opcua:1";
     private readonly Options options;
     private readonly Dictionary<string, BaseDataVariableState> values = new();
+    private readonly HashSet<string> protectedKeys = new(StringComparer.Ordinal);
     public ResourceManager(IServerInternal server, ApplicationConfiguration configuration, Options options)
         : base(server, configuration, NamespaceUri) { this.options = options; }
     public override void CreateAddressSpace(IDictionary<NodeId, IList<IReference>> externalReferences)
@@ -112,6 +113,7 @@ internal sealed class ResourceManager : CustomNodeManager2
                 foreach (var signal in sensor)
                 {
                     var key = signal.Key(system, gateway);
+                    if (signal.Protected) protectedKeys.Add(key);
                     var v = new BaseDataVariableState(sen) { NodeId = new NodeId(key, NamespaceIndex),
                         BrowseName = new QualifiedName(signal.SignalId, NamespaceIndex), DisplayName = signal.SignalId,
                         ReferenceTypeId = ReferenceTypeIds.Organizes, TypeDefinitionId = VariableTypeIds.BaseDataVariableType,
@@ -132,14 +134,21 @@ internal sealed class ResourceManager : CustomNodeManager2
         lock (Lock)
         {
             var v = values[key];
-            if (sample.Value != null) v.Value = sample.Value;
+            if (protectedKeys.Contains(key) && !StatusCode.IsGood(sample.StatusCode)) v.Value = null;
+            else if (sample.Value != null) v.Value = sample.Value;
             v.StatusCode = sample.StatusCode; v.Timestamp = sample.SourceTimestamp;
             v.ClearChangeMasks(SystemContext, false);
         }
     }
     public void Fail(string key, uint status)
     {
-        lock (Lock) { var v = values[key]; v.StatusCode = status; v.ClearChangeMasks(SystemContext, false); }
+        lock (Lock)
+        {
+            var v = values[key];
+            if (protectedKeys.Contains(key)) { v.Value = null; v.Timestamp = DateTime.MinValue; }
+            v.StatusCode = status;
+            v.ClearChangeMasks(SystemContext, false);
+        }
     }
     public async Task Watchdog(int staleMilliseconds, CancellationToken cancellation)
     {
@@ -147,9 +156,13 @@ internal sealed class ResourceManager : CustomNodeManager2
         {
             await Task.Delay(500, cancellation);
             lock (Lock)
-                foreach (var v in values.Values)
+                foreach (var (key, v) in values)
                     if (StatusCode.IsGood(v.StatusCode) && DateTime.UtcNow - v.Timestamp > TimeSpan.FromMilliseconds(staleMilliseconds))
-                    { v.StatusCode = StatusCodes.BadNoCommunication; v.ClearChangeMasks(SystemContext, false); }
+                    {
+                        if (protectedKeys.Contains(key)) v.Value = null;
+                        v.StatusCode = StatusCodes.BadNoCommunication;
+                        v.ClearChangeMasks(SystemContext, false);
+                    }
         }
     }
 }

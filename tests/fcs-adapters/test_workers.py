@@ -116,6 +116,32 @@ class Workers(unittest.TestCase):
                 self.assertEqual([v["valid"] for v in stale], [False, True, False])
                 self.assertEqual(requests[1]["cursor"], "shared-cursor")
 
+    def test_ros_c3_permissions_are_per_target_and_never_sent_to_the_topic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "token"
+            token.write_text("a"*64)
+            gateway = dict(url="http://127.0.0.1:19500/rpc", tokenFile=str(token))
+            item = dict(deviceId="c3-bh1750-001122334455", sensorId="ambient-01", signalId="illuminance",
+                        valueType="number", unit="lx", topic="/fcs/telemetry/desk")
+            config = dict(adapterId="test", inputs=[], gateway=gateway, exports=[item])
+            with self.assertRaises(ValueError):
+                validate_ros(config)
+            item.update(ownershipId="1"*32, readerId="2"*32)
+            config["exports"].append(dict(item, topic="/fcs/telemetry/old", readerId="3"*32))
+            validate_ros(config)
+            reader = Reader(gateway)
+            row = dict(item, value=12, valid=True, fresh=True, status="ready", sequence=1,
+                       receivedAtUtc="2026-12-29T00:00:00Z", sampleAgeMilliseconds=100, maxAgeMilliseconds=5000,
+                       storageAllowed=True, uploadAllowed=True)
+            for change in ({}, dict(ownershipId="4"*32), dict(storageAllowed=False), dict(uploadAllowed=False)):
+                reply = dict(protocol="fcs-gateway/1", subscriptionProtocol="fcs-subscription/1", cursor="cursor",
+                             waitedMilliseconds=0, samples=[dict(row, **change)])
+                with patch.object(reader.opener, "open", return_value=io.BytesIO(json.dumps(reply).encode())):
+                    first, old = reader.read(config["exports"])
+                self.assertEqual(first["valid"], not change)
+                self.assertIsNone(old["value"])
+                self.assertFalse(set(first) & {"ownershipId", "readerId"})
+
     def test_ros_subscription_and_buffered_expiry(self):
         item = dict(deviceId="c3-test", sensorId="light", signalId="illuminance", valueType="number", unit="lx")
         with tempfile.TemporaryDirectory() as directory:

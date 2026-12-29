@@ -77,6 +77,30 @@ class Federation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gm.Export(self.config, self.child)
 
+    def test_resale_denies_only_the_changed_c3_and_never_forwards_pins(self):
+        other = dict(self.signal, alias="other")
+        self.config["exports"][0]["signals"].append(other)
+        self.signal["deviceId"] = "c3-bh1750-001122334455"
+        for delta in ({}, dict(ownershipId="1"*32), dict(readerId="A"*32), dict(readerId=None)):
+            self.signal.update(delta)
+            with self.assertRaises(ValueError):
+                gm.Export(self.config, self.child)
+        self.signal.update(readerId="2"*32)
+        grant = gm.Export(self.config, self.child)
+        row = dict(self.sample, **self.signal, storageAllowed=True, uploadAllowed=True)
+        with patch.object(gm, "subscriptions") as read:
+            for change in ({}, dict(ownershipId="3"*32), dict(readerId="4"*32),
+                           dict(storageAllowed=1), dict(uploadAllowed=False), dict(uploadAllowed=None)):
+                read.return_value = [dict(row, **change), self.sample]
+                data = grant.read(self.request, "Bearer "+"a"*64)["data"]
+                self.assertEqual(set(read.call_args.args[1][0]), set(gm.KEY))
+                self.assertTrue(data[1]["valid"])
+                if change:
+                    self.assertEqual(data[0], dict(alias="light", valid=False))
+                else:
+                    self.assertEqual(data[0]["value"], 72)
+                    self.assertFalse(set(data[0]) & {"ownershipId", "readerId", "deviceId"})
+
     def test_duplicate_source_fanout_and_mismatched_grant(self):
         s = {k: self.signal[k] for k in gm.KEY}
         with patch.object(gm, "rpc", return_value=dict(protocol="fcs-gateway/1",

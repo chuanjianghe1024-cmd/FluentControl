@@ -9,12 +9,30 @@ internal sealed record Signal
     public required string DeviceId { get; init; }
     public required string SensorId { get; init; }
     public required string SignalId { get; init; }
+    public string? OwnershipId { get; init; }
+    public string? ReaderId { get; init; }
     public string ValueType { get; init; } = "number";
     public string Unit { get; init; } = "";
-    public string Key(string system, string gateway) => $"fcs/{system}/{gateway}/{DeviceId}/{SensorId}/{SignalId}";
+    internal bool Protected => DeviceId.StartsWith("c3-bh1750-", StringComparison.Ordinal) &&
+        Hex(DeviceId["c3-bh1750-".Length..], 12);
+    private static bool Hex(string? value, int length) => value?.Length == length &&
+        value.All(c => c is >= 'a' and <= 'f' or >= '0' and <= '9');
+    public string Resource(string system, string gateway) => $"fcs/{system}/{gateway}/{DeviceId}/{SensorId}/{SignalId}";
+    // Local and mounted signals must resolve the same binding. An old OPC UA
+    // monitored item cannot reconnect to a replacement owner's signal by NodeId.
+    public string Key(string system, string gateway) => Resource(system, gateway) +
+        (Protected ? $"/scope/{OwnershipId}/{ReaderId}" : "");
+    public bool AllowsExport(JsonElement item) => !Protected ||
+        Hex(OwnershipId, 32) && Hex(ReaderId, 32) &&
+        item.TryGetProperty("ownershipId", out var owner) && owner.GetString() == OwnershipId &&
+        item.TryGetProperty("readerId", out var reader) && reader.GetString() == ReaderId &&
+        item.TryGetProperty("storageAllowed", out var storage) && storage.ValueKind == JsonValueKind.True &&
+        item.TryGetProperty("uploadAllowed", out var upload) && upload.ValueKind == JsonValueKind.True;
     public void Validate()
     {
         Options.Id(DeviceId); Options.Id(SensorId); Options.Id(SignalId);
+        if (Protected ? !Hex(OwnershipId, 32) || !Hex(ReaderId, 32) : OwnershipId != null || ReaderId != null)
+            throw new InvalidDataException("C3 exports and mounts require an explicit ownershipId and readerId.");
         if (ValueType is not ("number" or "integer" or "boolean" or "string") || Unit is null || Unit.Length > 64)
             throw new InvalidDataException("Unsupported signal type or unit.");
     }
@@ -82,7 +100,7 @@ internal sealed record Options
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var signal in Signals)
         {
-            signal.Validate(); if (!keys.Add(signal.Key(SystemId, GatewayId))) throw new InvalidDataException("Duplicate resource.");
+            signal.Validate(); if (!keys.Add(signal.Resource(SystemId, GatewayId))) throw new InvalidDataException("Duplicate resource.");
         }
         var systems = new HashSet<string>(StringComparer.Ordinal) { SystemId };
         foreach (var mount in Mounts)
@@ -92,7 +110,7 @@ internal sealed record Options
                 throw new InvalidDataException("Duplicate/self mount or invalid signal count.");
             foreach (var signal in mount.Signals)
             {
-                signal.Validate(); if (!keys.Add(signal.Key(mount.SystemId, mount.GatewayId))) throw new InvalidDataException("Duplicate resource.");
+                signal.Validate(); if (!keys.Add(signal.Resource(mount.SystemId, mount.GatewayId))) throw new InvalidDataException("Duplicate resource.");
             }
         }
         if (keys.Count > 256) throw new InvalidDataException("At most 256 exported signals.");

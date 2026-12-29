@@ -183,6 +183,17 @@ class Sender:
         payload = store.batch(db, stream, scope, now)
         if not payload:
             return "caught_up"
+        # A retired or disconnected reader must not drain a backlog into a former
+        # account merely because the WAN returned. Prove the current local grant.
+        if cloud_link.is_c3(stream["deviceId"]):
+            try:
+                current_cfg = settings(self.directory)
+                require(stream in current_cfg["streams"])
+                row, = subscriptions(current_cfg["gateway"], [store.selector(stream)])
+                cloud_link.authorize(stream,row,True)
+                require(row["valid"] is True and row["fresh"] is True and row["status"]=="ready")
+            except EVENTS:
+                return "waiting_for_authorized_source"
         if not origin.begin(time.monotonic()):
             return origin.state
         try:

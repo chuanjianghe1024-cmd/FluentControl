@@ -57,7 +57,8 @@ internal sealed class FcsUsb : IDisposable
         try { port.Open(); port.DiscardInBuffer(); return port; }
         catch { port.Dispose(); throw; }
     }
-    private static JsonElement Exchange(SerialPort port, string command, CancellationToken ct, string? payload = null, FcsAccess? access = null)
+    private static JsonElement Exchange(SerialPort port, string command, CancellationToken ct, string? payload = null,
+        FcsAccess? access = null, FcsPin? expected = null)
     {
         ct.ThrowIfCancellationRequested();
         var token = Guid.NewGuid().ToString("N");
@@ -65,8 +66,9 @@ internal sealed class FcsUsb : IDisposable
         if (access != null)
         {
             var hello = Exchange(port, "CHALLENGE", ct);
-            payload = access.UsbPayload(hello, token, command, payload ?? "");
+            payload = access.UsbPayload(hello, token, command, payload ?? "", FcsAdapters.WindowsDirectory, expected);
         }
+        ct.ThrowIfCancellationRequested();
         port.Write(command + " " + token + (payload is null ? "" : " " + payload) + "\n");
         var timer = Stopwatch.StartNew();
         var buffer = new List<byte>();
@@ -243,7 +245,7 @@ internal sealed class FcsUsb : IDisposable
         finally { gate.Release(); }
     }
     public async Task<UsbManagedReply> NodeAsync(string selection, string deviceId, string operation,
-        JsonElement arguments, CancellationToken cancel)
+        JsonElement arguments, CancellationToken cancel, FcsPin? expected = null)
     {
         arguments = FcsNode.Arguments(operation, arguments);
         if (!ValidPort(selection) || !GatewayRegistry.ValidId(deviceId))
@@ -254,6 +256,7 @@ internal sealed class FcsUsb : IDisposable
             return await Task.Run(() =>
             {
                 var access = FcsAccess.Load(FcsAdapters.WindowsDirectory, deviceId, usb: true);
+                expected?.Require(access?.Scope);
                 foreach (var candidate in ResolvePorts(selection, deviceId))
                 {
                     SerialPort port;
@@ -265,21 +268,21 @@ internal sealed class FcsUsb : IDisposable
                         try
                         {
                             if (access != null && Handshake(Exchange(port, "PING", cancel)) != deviceId) continue;
-                            hello = Exchange(port, "FC", cancel, "{\"operation\":\"node.info\",\"arguments\":{}}", access);
+                            hello = Exchange(port, "FC", cancel, "{\"operation\":\"node.info\",\"arguments\":{}}", access, expected);
                         }
                         catch (Exception ex) when (ex is IOException or TimeoutException) { continue; }
                         if (!hello.TryGetProperty("deviceId", out var id) || id.GetString() != deviceId) continue;
                         if (!FcsNode.Validate(hello, deviceId).GetProperty("ok").GetBoolean())
                             throw new InvalidDataException("USB node identity check failed.");
                         var catalog = FcsNode.Validate(Exchange(port, "FC", cancel,
-                            "{\"operation\":\"operations.list\",\"arguments\":{}}", access), deviceId);
+                            "{\"operation\":\"operations.list\",\"arguments\":{}}", access, expected), deviceId);
                         FcsNode.Require(catalog, operation, "usb");
                         known[deviceId] = candidate;
                         if (operation == "operations.list") return new UsbManagedReply(catalog, candidate);
                         if (operation == "node.info") return new UsbManagedReply(hello, candidate);
                         // Once sent, never replay a write after timeout, disconnect or rejected reply.
                         var frame = FcsNode.Validate(Exchange(port, "FC", cancel,
-                            JsonSerializer.Serialize(new { operation, arguments }), access), deviceId);
+                            JsonSerializer.Serialize(new { operation, arguments }), access, expected), deviceId);
                         if (access != null && (access.Scope != FcsAccess.Current(FcsAdapters.WindowsDirectory, deviceId) ||
                             operation == "data.read" && frame.GetProperty("ok").GetBoolean() &&
                             frame.GetProperty("data").EnumerateArray().Any(row => row.GetProperty("valid").GetBoolean() && !access.Scope.Matches(row))))

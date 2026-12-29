@@ -21,6 +21,14 @@ var mount = new Mount { SystemId = "house", GatewayId = "gateway", Endpoint = or
 var aggregate = new Options { SystemId = "office", GatewayId = "nas", Endpoint = $"opc.tcp://localhost:{Port()}/fcs", PkiDirectory = Path.Combine(temp, "aggregate"), Mounts = [mount], PollMilliseconds = 500, StaleMilliseconds = 2000 };
 var clientOptions = new Options { SystemId = "client", GatewayId = "test", PkiDirectory = Path.Combine(temp, "client") };
 origin.Validate(); aggregate.Validate();
+var physical = signal with { DeviceId = "c3-bh1750-0123456789ab" };
+Reject(() => (origin with { Signals = [physical] }).Validate(), "unbound C3 export rejected");
+Reject(() => (aggregate with { Mounts = [mount with { Signals = [physical] }] }).Validate(), "unbound C3 mount rejected");
+var paired = physical with { OwnershipId = new string('a', 32), ReaderId = new string('b', 32) };
+(origin with { Signals = [paired] }).Validate();
+Check(paired.Key("house", "gateway") != (paired with { ReaderId = paired.OwnershipId }).Key("house", "gateway") &&
+    paired.Key("house", "gateway") != (paired with { OwnershipId = paired.ReaderId }).Key("house", "gateway"),
+    "C3 NodeId cannot follow another reader or owner");
 Reject(() => (origin with { SystemId = "../oops" }).Validate(), "invalid identity rejected");
 Reject(() => (origin with { GatewayUrl = "http://192.168.1.1/" }).Validate(), "HTTP bearer restricted to loopback");
 Reject(() => (origin with { Signals = [signal, signal] }).Validate(), "duplicate resources rejected");
@@ -73,6 +81,25 @@ try
     using var source = new UaServer(origin); await source.StartAsync(sourceConfig);
     using var target = new UaServer(aggregate); await target.StartAsync(aggregateConfig);
     using var reader = new GatewayReader(origin, source.Resources);
+    var pairedEnvelope = JsonNode.Parse(Envelope(1).GetRawText())!;
+    var c3Sample = pairedEnvelope["samples"]![0]!.AsObject();
+    c3Sample["deviceId"] = paired.DeviceId;
+    DataValue ReadC3() => reader.Convert(JsonSerializer.SerializeToElement(pairedEnvelope), paired);
+    Check(ReadC3().StatusCode == StatusCodes.BadUserAccessDenied, "C3 metadata is required");
+    c3Sample["ownershipId"] = paired.OwnershipId;
+    c3Sample["readerId"] = paired.ReaderId;
+    c3Sample["storageAllowed"] = true;
+    c3Sample["uploadAllowed"] = true;
+    Check(ReadC3().StatusCode == StatusCodes.Good, "pinned C3 with both permissions can export");
+    foreach (var field in new[] { "ownershipId", "readerId", "storageAllowed", "uploadAllowed" })
+    {
+        var before = c3Sample[field]!.DeepClone();
+        if (field.EndsWith("Id", StringComparison.Ordinal)) c3Sample[field] = new string('c', 32);
+        else c3Sample[field] = false;
+        var denied = ReadC3();
+        Check(denied.StatusCode == StatusCodes.BadUserAccessDenied && denied.Value == null, "denied export on changed " + field);
+        c3Sample[field] = before;
+    }
     Check(reader.Convert(Envelope(1), signal).StatusCode == StatusCodes.Good, "typed FCS sample decoded");
     Check(reader.Convert(Envelope(2, fresh: false), signal).StatusCode == StatusCodes.BadNoCommunication, "latest cache not labeled real-time");
     Check(reader.Convert(Envelope(3, valid: false), signal).StatusCode == StatusCodes.BadSensorFailure, "unavailable driver not fabricated");

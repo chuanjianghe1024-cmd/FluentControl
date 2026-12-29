@@ -9,6 +9,32 @@ import struct
 import time
 import uuid
 
+ACCESS_PINS = ("ownershipId", "readerId")
+
+
+def is_c3(device):
+    return isinstance(device, str) and re.fullmatch(r"c3-bh1750-[0-9a-f]{12}", device) is not None
+
+
+def require_access(spec):
+    """Real C3 routes must be explicitly authorized for one owner and reader."""
+    protected = is_c3(spec["deviceId"])
+    for key in ACCESS_PINS:
+        if (key in spec) != protected or (protected and
+                (not isinstance(spec[key], str) or not re.fullmatch(r"[0-9a-f]{32}", spec[key]))):
+            raise ValueError("Invalid or missing C3 ownership and reader pins")
+
+
+def may_export(spec, row, upload=True):
+    # Never learn a new grant from a live observation. Pins are local policy,
+    # not subscription selectors or metadata for the receiving peer.
+    if not is_c3(spec["deviceId"]):
+        return True
+    return (all(spec.get(key) is not None and spec[key] == row.get(key)
+                for key in ("deviceId", *ACCESS_PINS))
+            and row.get("storageAllowed") is True
+            and (not upload or row.get("uploadAllowed") is True))
+
 
 def load(path):
     def unique(pairs):

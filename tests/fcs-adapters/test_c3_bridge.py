@@ -105,4 +105,51 @@ class BridgeTests(unittest.TestCase):
             client.return_value.close.assert_called_once()
         self.assertTrue(self.publisher.pending)
 
+    def test_c3_bridge_pins_reader_and_rejects_resale_and_replay(self):
+        from ownership_usb import persist
+        bridge=self.config['bridge']
+        bridge.update(deviceId='c3-bh1750-0123456789ab',ownershipId='c'*32,readerId='d'*32)
+        self.frame['deviceId']=bridge['deviceId']
+        path=Path(self.temp.name)/'private'/'reader.json'
+        bridge['bindingKeyFile']=str(path)
+        grant={k:bridge[k] for k in ('deviceId','ownershipId','readerId')}
+        grant.update(version=1,readKey='11'*32,upload=False)
+        persist(path,grant)
+        with self.assertRaises(ValueError):
+            Reader(self.config,self.publisher)
+        grant['upload']=True
+        persist(path,grant,True)
+        reader=Reader(self.config,self.publisher)
+        nonce='b'*32
+        c='e'*32
+        challenge=dict(deviceId=bridge['deviceId'],ownershipId=bridge['ownershipId'],challenge=c)
+        raw=json.dumps(self.frame).encode()
+        def sign(msg):
+            return hmac.new(bytes.fromhex(grant['readKey']),msg,hashlib.sha256).hexdigest()
+        with patch('c3_bridge_adapter.secrets.token_hex',return_value=nonce), patch('c3_bridge_adapter.http.client.HTTPConnection') as client:
+            response=client.return_value.getresponse.return_value
+            response.status=200
+            response.read.side_effect=[json.dumps(challenge).encode(),raw]
+            response.getheader.return_value=sign(('OK\n'+c+'\n'+nonce+'\n').encode()+raw)
+            reader.poll()
+            self.assertTrue(self.publisher.pending)
+            self.publisher.pending.clear()
+            self.assertEqual(client.return_value.request.call_args_list[0].args,('GET','/v2/challenge'))
+            args,kwargs=client.return_value.request.call_args
+            self.assertEqual(args,('GET','/v2/bridge'))
+            msg='\n'.join(('GET',bridge['deviceId'],bridge['ownershipId'],bridge['readerId'],c,'/v2/bridge',nonce))
+            self.assertEqual(kwargs['headers']['X-FCS-Proof'],sign(msg.encode()))
+            response.read.side_effect=[json.dumps(dict(challenge,challenge='f'*32)).encode(),raw]
+            with self.assertRaises(ValueError):
+                reader.poll()
+            response.read.side_effect=[json.dumps(dict(challenge,ownershipId='a'*32)).encode()]
+            with self.assertRaises(ValueError):
+                reader.poll()
+            self.assertEqual(client.call_count,5)
+            persist(path,dict(grant,readerId='a'*32),True)
+            with self.assertRaises(ValueError):
+                reader.poll()
+            self.assertEqual(client.call_count,5)
+            self.assertFalse(self.publisher.pending)
+
 if __name__=='__main__':unittest.main()

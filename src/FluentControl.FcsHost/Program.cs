@@ -90,6 +90,7 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             throw new InvalidDataException("Invalid request.");
         string Field(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
         var op = Field("operation"); var id = Field("deviceId");
+        var expected = FcsPin.Parse(root, op, id);
         if (op == "node.request" && root.TryGetProperty("transport", out var transport) &&
             (transport.ValueKind != JsonValueKind.String || transport.GetString() != "lan" || FcsAdapters.IsExternal(id)))
             throw new InvalidDataException("Requested transport is not available on this host.");
@@ -110,14 +111,14 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             "gateway.label" => host.Tree.SetLabel(root.GetProperty("arguments"), host.Snapshot()),
             "gateway.controlOrder" => host.Tree.SetControlOrder(root.GetProperty("arguments")),
             "node.request" when nodeSnapshot && FcsNode.ValidId(id) =>
-                await host.ReadGatewayAsync(id, root.TryGetProperty("arguments", out var snapshotArgs) ? snapshotArgs : default, deadline.Token),
+                await host.ReadGatewayAsync(id, root.TryGetProperty("arguments", out var snapshotArgs) ? snapshotArgs : default, deadline.Token, expected),
             "scripts.list" => FcsManagement.Scripts(Path.Combine(directory, "scripts")),
             "adapters.status" => host.Adapters.Status(),
             "nodes.save" => host.SaveNode(id, Field("ip")),
             "nodes.remove" => host.RemoveNode(id),
             "status" => new { protocol = "fcs-gateway/1", running = true, mode = "lan-host" },
             "list" or "discover" => new { protocol = "fcs-gateway/1", devices = host.Snapshot() },
-            "node.request" when FcsNode.ValidId(id) => host.Node(id, Field("command"), root.TryGetProperty("arguments", out var a) ? a : default),
+            "node.request" when FcsNode.ValidId(id) => host.Node(id, Field("command"), root.TryGetProperty("arguments", out var a) ? a : default, expected),
             "history.read" when FcsNode.ValidId(id) => new { protocol = "fcs-gateway/1", records = host.ReadHistory(id) },
             _ => throw new InvalidDataException("Unsupported operation.") };
         context.Response.Headers.CacheControl = "no-store";

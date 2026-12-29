@@ -158,6 +158,25 @@ class Terminal(unittest.TestCase):
             with self.assertRaises(ValueError):
                 first()
 
+    def test_c3_export_cannot_follow_another_reader_or_owner(self):
+        policy = self.host["exports"][0]
+        policy["deviceId"] = "c3-bh1750-001122334455"
+        with self.assertRaises(ValueError):
+            self.link()
+        policy.update(ownershipId="1"*32, readerId="2"*32)
+        link = self.link()
+        self.assertEqual(set(link.selectors[0]), set(gm.KEY))
+        row = dict(self.source, **policy, storageAllowed=True, uploadAllowed=True)
+        with patch.object(gm, "subscriptions") as read:
+            read.return_value = [row]
+            sample, = link._project()
+            self.assertEqual(sample["value"], 72)
+            self.assertFalse(set(sample) & {"ownershipId", "readerId", "deviceId"})
+            for change in (dict(ownershipId="3"*32), dict(readerId="4"*32),
+                           dict(storageAllowed=False), dict(uploadAllowed=1)):
+                read.return_value = [dict(row, **change)]
+                self.assertEqual(link._project(), [])
+
     def test_summary_only_and_revocation_during_read(self):
         del self.host["mount"]
         self.host["imports"] = []

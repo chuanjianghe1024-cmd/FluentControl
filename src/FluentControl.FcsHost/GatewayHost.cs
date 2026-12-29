@@ -198,13 +198,15 @@ internal sealed class GatewayHost : IDisposable
     }).Concat(Adapters.Snapshot()).ToArray();
     // Selection-only C3 diagnostics: never add another request to the periodic collector.
     // Only a registered, online node with the exact read-only operation is eligible.
-    public async Task<object> ReadGatewayAsync(string id, JsonElement arguments, CancellationToken cancel)
+    public async Task<object> ReadGatewayAsync(string id, JsonElement arguments, CancellationToken cancel,
+        FcsPin? expected = null)
     {
         const string op = "gateway.snapshot";
         FcsNode.Arguments(op, arguments);
         if (!nodes.TryGetValue(id, out var state) || Live(state) is not { } sample ||
             !sample.Metadata.TryGetValue("operations.list", out var catalog))
             throw new IOException("Device unavailable.");
+        expected?.Require(sample.Scope);
         FcsNode.Require(catalog, op, "lan");
         if (Interlocked.Exchange(ref state.ReadingGateway, 1) != 0) throw new IOException("Node busy.");
         try
@@ -230,12 +232,13 @@ internal sealed class GatewayHost : IDisposable
         if (filtered.Length == 0 && (sensor != null || signal != null)) throw new InvalidDataException("Unknown signal.");
         return filtered;
     }
-    public object Node(string id, string op, JsonElement arguments)
+    public object Node(string id, string op, JsonElement arguments, FcsPin? expected = null)
     {
         if (FcsAdapters.IsExternal(id)) return Adapters.Node(id, op, arguments);
         arguments = FcsNode.Arguments(op, arguments);
         if (!FcsNode.Routes.ContainsKey(op)) throw new InvalidDataException("USB required.");
         if (!nodes.TryGetValue(id, out var state) || Live(state) is not { } sample) throw new IOException("Device unavailable.");
+        expected?.Require(sample.Scope);
         if (op != "data.read")
         {
             // Filtered sampling metadata is not represented as an unfiltered reply.

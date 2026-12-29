@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 
-from common import fields, load, utc
+from common import ACCESS_PINS, fields, is_c3, load, require_access, utc
 from gateway_mount import FAILURES, gateway_id, identifier, local_credentials, post, require, secret
 from mount_authority import Authority
 # Use the same restricted, local action implementations as the optional site client.
@@ -30,9 +30,10 @@ def permissions(rows, gateway):
             fields(row, ("alias", "action", "desktop"))
             desktop(row["desktop"])
         else:
-            fields(row, ("alias", "action", "deviceId", "periods"))
+            fields(row, ("alias", "action", "deviceId", "periods"), ACCESS_PINS)
             require(row["action"] == "sampling.set" and os.name == "nt" and gateway == {"pipe": True})
             validate_device(row["deviceId"])
+            require_access(row)
             values = row["periods"]
             require(isinstance(values, list) and 1 <= len(values) <= len(PERIODS)
                     and all(v in PERIODS for v in values) and len(set(values)) == len(values))
@@ -190,6 +191,9 @@ class Control:
             require(self.active(peer))
             if action == "wol.send":
                 return send_wol(entry["desktop"])
+            if is_c3(entry["deviceId"]):
+                # Use only the child's fixed policy. A parent can never supply pins.
+                return set_sampling(self.export.gateway, entry["deviceId"], value, entry)
             return set_sampling(self.export.gateway, entry["deviceId"], value)
 
         return self.authority.execute(peer, req["term"], identifier(req["leaseId"]), cmd,

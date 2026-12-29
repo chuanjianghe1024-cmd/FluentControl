@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from common import fields, load
+from common import ACCESS_PINS, fields, load, may_export, require_access
 import gateway_mount as gm
 
 PROTOCOL = "fcs-terminal/1"
@@ -94,7 +94,8 @@ class Link:
             fields(item, ("alias", "signalId"))
         self.selectors = []
         for item in cfg["exports"]:
-            fields(item, ("alias", *gm.KEY))
+            fields(item, ("alias", *gm.KEY), ACCESS_PINS)
+            require_access(item)
             check(not item["deviceId"].lower().startswith("ext-"))
             self.selectors.append({k: gm.identifier(item[k], 100) for k in gm.KEY})
         reserved = {k.lower() for k in gm.local_credentials(directory)}
@@ -167,6 +168,8 @@ class Link:
         try:
             values = gm.subscriptions(self.cfg["gateway"], self.selectors)
             for signal, value in zip(self.cfg["exports"], values):
+                if not may_export(signal, value):
+                    continue
                 if not (value["status"] == "ready" and value["valid"] is True and value["fresh"] is True):
                     continue
                 # The S3 has a fixed TTL. Never lengthen a shorter source lease.

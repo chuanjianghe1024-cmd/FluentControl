@@ -80,6 +80,8 @@ internal sealed class GatewayReader(Options options, ResourceManager resources, 
         if (matches.Length != 1) throw new InvalidDataException("Missing or duplicate signal.");
         var item = matches[0];
         var sample = new DataValue { StatusCode = StatusCodes.BadSensorFailure, SourceTimestamp = DateTime.MinValue };
+        if (!signal.AllowsExport(item))
+        { sample.StatusCode = StatusCodes.BadUserAccessDenied; return sample; }
         if (!item.GetProperty("valid").GetBoolean() || !item.GetProperty("fresh").GetBoolean())
         { sample.StatusCode = item.GetProperty("status").GetString() == "stale" ? StatusCodes.BadNoCommunication : StatusCodes.BadSensorFailure; return sample; }
         if (item.GetProperty("valueType").GetString() != signal.ValueType || item.GetProperty("unit").GetString() != signal.Unit)

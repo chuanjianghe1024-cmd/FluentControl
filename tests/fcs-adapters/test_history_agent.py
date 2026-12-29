@@ -59,6 +59,22 @@ class Journal(unittest.TestCase):
         fake = patch.object(agent, "destination", return_value=(self.link, "account1"))
         self.destination = fake.start()
         self.addCleanup(fake.stop)
+        current = patch.object(agent, "subscriptions", return_value=[row()])
+        self.source = current.start()
+        self.addCleanup(current.stop)
+
+    def test_new_reader_on_same_chip_cannot_flush_old_queue(self):
+        self.enable()
+        self.collect(row())
+        self.source.return_value = [row(ownershipId="9"*32)]
+        self.assertEqual(self.sender.step(self.db,START+90),"waiting_for_authorized_source")
+        self.link.request.assert_not_called()
+        self.assertEqual(self.status()["pending"],1)
+        self.source.return_value = [row(uploadAllowed=False)]
+        self.assertEqual(self.sender.step(self.db,START+92),"waiting_for_authorized_source")
+        self.link.request.assert_not_called()
+        self.source.return_value = [row()]
+        self.assertEqual(self.sender.step(self.db,START+94),"closed")
 
     def collect(self, sample, scopes=None):
         return agent.collect(self.db, [sample], [self.s], self.scope if scopes is None else scopes, MS+1000, 5)

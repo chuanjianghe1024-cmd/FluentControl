@@ -67,6 +67,39 @@ class DirectControl(unittest.TestCase):
         return dict(term=lease["term"], leaseId=lease["leaseId"], commandId="request-1",
                     action="wol.send", target=target, value=None, expiresMs=int(time.time()*1000)+4500)
 
+    def test_usb_sampling_uses_child_pins_and_refuses_changed_owner(self):
+        entry = dict(alias="rate", action="sampling.set", deviceId="c3-bh1750-001122334455", periods=["1000"])
+        with patch.object(control, "os", name="os") as platform:
+            platform.name = "nt"
+            with self.assertRaises(ValueError):
+                control.permissions([entry], self.export.gateway)
+            entry.update(ownershipId="1"*32, readerId="2"*32)
+            actions = control.permissions([entry], self.export.gateway)
+        self.child.grants[self.a][2].update(actions)
+        parent = self.route(0).control
+        lease = parent.call("heartbeat")
+        self.assertNotIn("ownershipId", json.dumps(lease))
+        req = dict(self.command(lease, "rate"), action="sampling.set", value="1000")
+        with self.assertRaises(ValueError):
+            parent.call("invoke", **req, readerId="3"*32)
+        source = dict(entry, valid=True, fresh=True, status="ready", storageAllowed=True, controlAllowed=True)
+        answer = dict(protocol="fcs-gateway/1", transport="usb", result=dict(
+            protocol="fcs-node/2", ok=True, deviceId=entry["deviceId"],
+            sampling=[dict(sensorId="ambient-01", enabled=True, intervalMs=1000)]))
+        with patch("cloud_link.os") as platform, patch("cloud_link.subscriptions") as read, \
+                patch("cloud_link.rpc", return_value=answer) as write:
+            platform.name = "nt"
+            read.return_value = [source]
+            self.assertEqual(parent.call("invoke", **req)["status"], "applied")
+            self.assertEqual(write.call_args.args[1]["expectedOwnershipId"], entry["ownershipId"])
+            self.assertEqual(write.call_args.args[1]["expectedReaderId"], entry["readerId"])
+            for i, change in enumerate((dict(ownershipId="4"*32), dict(readerId="5"*32),
+                                        dict(storageAllowed=False), dict(controlAllowed=False))):
+                read.return_value = [dict(source, **change)]
+                denied = parent.call("invoke", **dict(req, commandId=f"later-{i}"))
+                self.assertNotEqual(denied["status"], "applied")
+            write.assert_called_once()
+
     def test_reader_and_controller_credentials_are_not_interchangeable(self):
         for key, peer in (("1", self.a), ("3", self.reader), ("4", self.b)):
             with self.assertRaises(ValueError):

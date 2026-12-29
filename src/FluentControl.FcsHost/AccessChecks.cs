@@ -59,11 +59,11 @@ internal static class AccessChecks
             var path = Path.Combine(folder, Id + ".json");
             const UnixFileMode readWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, readWrite | UnixFileMode.UserExecute);
-            void Write(string epoch, bool owner)
+            void Write(string epoch, bool owner, bool? upload = null)
             {
                 var grant = new Dictionary<string, object> {
                     ["deviceId"] = Id, ["version"] = 1, ["ownershipId"] = epoch,
-                    ["readerId"] = Reader, ["readKey"] = ReadKey, ["upload"] = owner };
+                    ["readerId"] = Reader, ["readKey"] = ReadKey, ["upload"] = upload ?? owner };
                 if (owner) grant.Add("ownerKey", OwnerKey);
                 File.WriteAllText(path, JsonSerializer.Serialize(grant));
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, readWrite);
@@ -71,13 +71,37 @@ internal static class AccessChecks
             await Reject(() => Task.FromResult(FcsAccess.Load(root.FullName, Id)));
             Write(Epoch, false);
             var guest = FcsAccess.Load(root.FullName, Id)!.Scope;
-            Check(!guest.StorageAllowed && !guest.UploadAllowed);
+            Check(!guest.StorageAllowed && !guest.UploadAllowed && !guest.ControlAllowed);
             await Reject(() => Task.FromResult(FcsAccess.Load(root.FullName, Id, usb: true)));
+            Write(Epoch, false, true);
+            var reporter = FcsAccess.Load(root.FullName, Id)!.Scope;
+            Check(reporter.StorageAllowed && reporter.UploadAllowed && !reporter.ControlAllowed);
+            await Reject(() => Task.FromResult(FcsAccess.Load(root.FullName, Id, usb: true)));
+            Write(Epoch, true, false);
+            var local = FcsAccess.Load(root.FullName, Id, usb: true)!.Scope;
+            Check(local.StorageAllowed && local.ControlAllowed && !local.UploadAllowed);
             Write(Epoch, true);
             var access = FcsAccess.Load(root.FullName, Id, usb: true)!;
             var hello = JsonSerializer.SerializeToElement(new { deviceId = Id, ownershipId = Epoch, challenge = Challenge });
             var proof = Sign(OwnerKey, $"USB\n{Id}\n{Epoch}\n{Challenge}\ntest\nFC\n{{}}");
-            Check(access.UsbPayload(hello, "test", "FC", "{}") == $"@{Challenge}:{proof}:{{}}");
+            var request = JsonSerializer.SerializeToElement(new { expectedOwnershipId = Epoch, expectedReaderId = Reader });
+            var expected = FcsPin.Parse(request, "node.request", Id)!;
+            Check(FcsPin.Parse(hello, "node.request", Id) == null);
+            await Reject(() => Task.FromResult(FcsPin.Parse(request, "node.request", "external")));
+            await Reject(() => Task.FromResult(FcsPin.Parse(request, "usb.manage", Id)));
+            await Reject(() => Task.FromResult(FcsPin.Parse(JsonSerializer.SerializeToElement(
+                new { expectedOwnershipId = Epoch }), "node.request", Id)));
+            await Reject(() => Task.FromResult(FcsPin.Parse(JsonSerializer.SerializeToElement(
+                new { expectedOwnershipId = Epoch, expectedReaderId = "invalid" }), "node.request", Id)));
+            string SignCommand(FcsPin pin) => access.UsbPayload(hello, "test", "FC", "{}", root.FullName, pin);
+            Check(SignCommand(expected) == $"@{Challenge}:{proof}:{{}}");
+            await Reject(() => Task.FromResult(SignCommand(expected with { ReaderId = Epoch })));
+            await Reject(() => Task.FromResult(SignCommand(expected with { OwnershipId = Reader })));
+            Write(Epoch, false); // Guest grant installed between challenge and signing.
+            await Reject(() => Task.FromResult(SignCommand(expected)));
+            Write(Reader, true);
+            await Reject(() => Task.FromResult(SignCommand(expected)));
+            Write(Epoch, true);
             using var device = new C3();
             using var client = new HttpClient(device);
             Task<JsonElement> Fetch() => FcsAccess.GetAsync(client, "192.168.0.2", Id, PathAndQuery, access, default);
@@ -101,7 +125,12 @@ internal static class AccessChecks
                         valid = true, fresh = true, status = "ready", sequence = 1, uptimeMs = 10,
                         extensions = new Dictionary<string, object> { ["fcs.observation"] = new {
                             bootId = Reader, sequence = 1, uptimeMs = 10, clock = "uptime", observedAtMs = (long?)null,
-                            ownershipId = Epoch, readerId = Reader, uploadAllowed = true } } } } } });
+                            ownershipId = Epoch, readerId = Reader, uploadAllowed = true, controlAllowed = true } } } } } });
+            var observed = frame.GetProperty("result").GetProperty("data")[0];
+            Check(access.Scope.Matches(observed) && !reporter.Matches(observed));
+            Check(!access.Scope.Matches(JsonSerializer.SerializeToElement(new {
+                extensions = new Dictionary<string, object> { ["fcs.observation"] = new {
+                    ownershipId = Epoch, readerId = Reader, uploadAllowed = true } } })));
             var hub = new FcsSubscriptions((_, _) => Task.FromResult(frame), id => FcsAccess.Current(root.FullName, id));
             var args = JsonSerializer.SerializeToElement(new {
                 signals = new[] { new { deviceId = Id, sensorId = "ambient", signalId = "illuminance" } }, waitMilliseconds = 1500 });
@@ -113,6 +142,7 @@ internal static class AccessChecks
             {
                 var first = await Sample();
                 Check(first.GetProperty("valid").GetBoolean() && first.GetProperty("uploadAllowed").GetBoolean() &&
+                    first.GetProperty("controlAllowed").GetBoolean() && first.GetProperty("storageAllowed").GetBoolean() &&
                     first.GetProperty("ownershipId").GetString() == Epoch && first.GetProperty("readerId").GetString() == Reader);
                 await Reject(() => hub.ScriptFrameAsync(args.GetProperty("signals")[0], default));
                 await hub.ScriptFrameAsync(JsonSerializer.SerializeToElement(new {

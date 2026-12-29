@@ -176,14 +176,17 @@ internal sealed class FcsScriptLoop(string directory, Func<JsonElement, Cancella
                     if (!job.GetProperty("enabled").GetBoolean()) continue;
                     var collectionStarted = Stopwatch.GetTimestamp();
                     var signals = new Dictionary<string, object>();
-                    bool mayUpload = true;
+                    bool mayUpload = true, mayControl = true;
                     foreach (var input in job.GetProperty("inputs").EnumerateArray())
                     {
                         var frame = await read(input, cancel);
                         var signal = frame.GetProperty("data").EnumerateArray().Single(d => d.GetProperty("sensorId").GetString() == input.GetProperty("sensorId").GetString() && d.GetProperty("signalId").GetString() == input.GetProperty("signalId").GetString());
                         if (!signal.GetProperty("valid").GetBoolean() || !signal.GetProperty("fresh").GetBoolean()) throw new IOException("Input unavailable.");
                         if (FcsAccess.Protected(input.GetProperty("deviceId").GetString()!))
+                        {
                             mayUpload &= signal.GetProperty("uploadAllowed").GetBoolean();
+                            mayControl &= signal.GetProperty("controlAllowed").GetBoolean();
+                        }
                         signals[input.GetProperty("name").GetString()!] = signal;
                     }
                     signals["clock"] = new { utcHour = DateTimeOffset.UtcNow.Hour, utcMinute = DateTimeOffset.UtcNow.Minute };
@@ -198,6 +201,8 @@ internal sealed class FcsScriptLoop(string directory, Func<JsonElement, Cancella
                     if (actions.Any(a => a.GetProperty("action").GetString() == "rearm")) throw new InvalidDataException("Rearm cannot be combined with effects.");
                     if (!mayUpload && actions.Any(a => a.GetProperty("action").GetString() == "https"))
                         throw new IOException("An input grant does not permit upload.");
+                    if (!mayControl && actions.Any(a => a.GetProperty("action").GetString() == "wol"))
+                        throw new IOException("An input grant does not permit control.");
                     foreach (var action in actions) FcsScripts.ValidateAction(job, action);
                     if (!state.Armed) continue;
                     state.Since ??= Stopwatch.GetTimestamp();

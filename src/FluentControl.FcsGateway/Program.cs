@@ -221,17 +221,19 @@ internal sealed class GatewayRegistry(string? directory = null) : IDisposable
         try { FcsAccess.Load(accessDirectory, id, usb: true); return true; }
         catch (InvalidDataException) { return false; }
     }
-    public async Task<JsonElement> ReadNodeAsync(string id, string operation, JsonElement arguments, CancellationToken cancel)
+    public async Task<JsonElement> ReadNodeAsync(string id, string operation, JsonElement arguments, CancellationToken cancel,
+        FcsPin? expected = null)
     {
         arguments = FcsNode.Arguments(operation, arguments);
         if (!FcsNode.Routes.TryGetValue(operation, out var path)) throw new InvalidDataException("USB required.");
         if (!ValidId(id) || !devices.TryGetValue(id, out var entry) || !HasLan(id))
             throw new IOException("No current LAN endpoint.");
         if (operation != "operations.list")
-            FcsNode.Require(await ReadNodeAsync(id, "operations.list", default, cancel), operation, "lan");
+            FcsNode.Require(await ReadNodeAsync(id, "operations.list", default, cancel, expected), operation, "lan");
         var query = arguments.EnumerateObject().Select(p => Uri.EscapeDataString(p.Name) + "=" + Uri.EscapeDataString(p.Value.GetString()!));
         var suffix = string.Join("&", query);
         var access = FcsAccess.Load(accessDirectory, id);
+        expected?.Require(access?.Scope);
         var result = FcsNode.Validate(await FcsAccess.GetAsync(client, entry.Ip, id,
             path + (suffix.Length > 0 ? "?" + suffix : ""), access, cancel, allowFault: true), id);
         if (access != null && (CurrentScope(id) != access.Scope ||

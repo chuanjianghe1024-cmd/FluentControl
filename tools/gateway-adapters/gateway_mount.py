@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from common import Publisher, fields, identity, load, utc
+from common import ACCESS_PINS, Publisher, fields, identity, load, may_export, require_access, utc
 
 KEY = ("deviceId", "sensorId", "signalId")
 SCHEMA = "fcs-mount/1"
@@ -151,7 +151,8 @@ class Export:
             require(peer != own and peer not in self.grants and 1 <= len(rows) <= 16)
             seen = set()
             for row in rows:
-                fields(row, (*KEY, "alias"))
+                fields(row, (*KEY, "alias"), ACCESS_PINS)
+                require_access(row)
                 for k in KEY:
                     identifier(row[k], 100)
                 # No automatic onward grants for virtual or mounted resources.
@@ -179,7 +180,8 @@ class Export:
         samples = subscriptions(self.gateway, [{k: row[k] for k in KEY} for row in rows])
         require(secret(path) == token)  # A revoked grant must not finish a slow read.
         return dict(protocol=SCHEMA, gatewayId=self.own,
-                    data=[projection(row["alias"], s) for row, s in zip(rows, samples)])
+                    data=[projection(row["alias"], s) if may_export(row, s)
+                          else dict(alias=row["alias"], valid=False) for row, s in zip(rows, samples)])
 
 
 class ExportServer(ThreadingHTTPServer):

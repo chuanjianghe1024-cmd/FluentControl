@@ -98,6 +98,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         var scope = valid ? s?.Scope : null;
         return new { deviceId = entry.Key.DeviceId, sensorId = entry.Key.SensorId, signalId = entry.Key.SignalId,
             ownershipId = scope?.OwnershipId, readerId = scope?.ReaderId, uploadAllowed = scope?.UploadAllowed ?? false,
+            controlAllowed = scope?.ControlAllowed ?? false,
             storageAllowed = scope?.StorageAllowed ?? !FcsAccess.Protected(entry.Key.DeviceId),
             valueType = s?.ValueType, unit = s?.Unit, value = valid ? (object?)s!.Value : null, valid, fresh = valid,
             status = entry.Status, sequence = s?.Sequence ?? 0, uptimeMs = s?.UptimeMs ?? 0,

@@ -74,10 +74,12 @@ internal static class FcsGatewayCommands
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid request.");
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().GroupBy(p => p.Name).Any(g => g.Count() > 1))
+                throw new InvalidDataException("Invalid request.");
             var op = Field(root, "operation");
             var port = Field(root, "port", "AUTO");
             var identity = Field(root, "deviceId");
+            var expected = FcsPin.Parse(root, op, identity);
             var arguments = root.TryGetProperty("arguments", out var args) ? args : default;
             if (FcsAdapters.IsExternal(identity) && op != "node.request") throw new InvalidDataException("External resources are read-only.");
             if (FcsRecovery.Busy && op is not ("recovery.status" or "list" or "status" or "scripts.list" or "manager.capabilities" or "gateway.snapshot"))
@@ -122,18 +124,18 @@ internal static class FcsGatewayCommands
                     string via;
                     var autoLan = transport == "" && FcsNode.Routes.ContainsKey(command) && registry.HasLan(identity);
                     if (transport == "lan" || (autoLan && !registry.HasRecentUsb(identity)))
-                    { frame = await registry.ReadNodeAsync(identity, command, arguments, cancel); via = "lan"; }
+                    { frame = await registry.ReadNodeAsync(identity, command, arguments, cancel, expected); via = "lan"; }
                     else
                     {
                         try
                         {
-                            var reply = await usb.NodeAsync(port, identity, command, arguments, cancel);
+                            var reply = await usb.NodeAsync(port, identity, command, arguments, cancel, expected);
                             frame = reply.Frame; via = "usb";
                             registry.ReportUsb(new[] { new UsbDevice(reply.Port, identity) });
                         }
                         catch (Exception ex) when (autoLan &&
                             ex is IOException or TimeoutException or UnauthorizedAccessException)
-                        { frame = await registry.ReadNodeAsync(identity, command, arguments, cancel); via = "lan"; }
+                        { frame = await registry.ReadNodeAsync(identity, command, arguments, cancel, expected); via = "lan"; }
                     }
                     return new(new { protocol = Protocol, result = frame, transport = via });
                 }

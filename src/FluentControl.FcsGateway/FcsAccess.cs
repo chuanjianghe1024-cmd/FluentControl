@@ -3,14 +3,39 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-// Safe to retain with a sample or a history entry. Never retain the keys with it.
-internal sealed record FcsScope(string OwnershipId, string ReaderId, bool UploadAllowed, bool StorageAllowed)
+// A caller can restrict a node request to a specific binding. These public
+// identifiers confer no rights and must never replace local credentials.
+internal sealed record FcsPin(string OwnershipId, string ReaderId)
 {
+    internal static FcsPin? Parse(JsonElement request, string operation, string deviceId)
+    {
+        var hasOwner = request.TryGetProperty("expectedOwnershipId", out var owner);
+        var hasReader = request.TryGetProperty("expectedReaderId", out var reader);
+        if (!hasOwner && !hasReader) return null;
+        if (operation != "node.request" || !FcsAccess.Protected(deviceId) ||
+            owner.ValueKind != JsonValueKind.String || reader.ValueKind != JsonValueKind.String ||
+            !FcsAccess.Hex(owner.GetString(), 32) || !FcsAccess.Hex(reader.GetString(), 32))
+            throw new InvalidDataException("Expected a complete C3 authorization binding.");
+        return new(owner.GetString()!, reader.GetString()!);
+    }
+
+    internal void Require(FcsScope? scope)
+    {
+        if (scope == null || OwnershipId != scope.OwnershipId || ReaderId != scope.ReaderId)
+            throw new InvalidDataException("Device authorization changed.");
+    }
+}
+
+// Safe to retain with a sample or a history entry. Never retain the keys with it.
+internal sealed record FcsScope(string OwnershipId, string ReaderId, bool UploadAllowed, bool ControlAllowed)
+{
+    internal bool StorageAllowed => ControlAllowed || UploadAllowed;
     internal bool Matches(JsonElement value) =>
         value.TryGetProperty("extensions", out var metadata) && metadata.ValueKind == JsonValueKind.Object &&
         metadata.TryGetProperty("fcs.observation", out var stamp) && stamp.ValueKind == JsonValueKind.Object &&
         stamp.TryGetProperty("ownershipId", out var ownership) && ownership.GetString() == OwnershipId &&
         stamp.TryGetProperty("readerId", out var reader) && reader.GetString() == ReaderId &&
+        stamp.TryGetProperty("controlAllowed", out var control) && control.GetBoolean() == ControlAllowed &&
         stamp.TryGetProperty("uploadAllowed", out var permission) && permission.GetBoolean() == UploadAllowed;
 }
 
@@ -34,7 +59,7 @@ internal sealed class FcsAccess
         ownerKey = owner == null ? null : Convert.FromHexString(owner);
     }
 
-    private static bool Hex(string? text, int size) => text?.Length == size &&
+    internal static bool Hex(string? text, int size) => text?.Length == size &&
         text.All(c => c is >= 'a' and <= 'f' or >= '0' and <= '9');
     internal static bool Protected(string id) => id.StartsWith("c3-bh1750-", StringComparison.Ordinal)
         && Hex(id["c3-bh1750-".Length..], 12);
@@ -78,7 +103,7 @@ internal sealed class FcsAccess
                 !Hex(epoch, 32) || !Hex(reader, 32) || !Hex(key, 64) ||
                 (usb || names.Contains("ownerKey")) && !Hex(owner, 64)) throw Denied();
             var upload = root.GetProperty("upload").GetBoolean();
-            return new(id, new(epoch!, reader!, upload, owner != null || upload), key!, owner);
+            return new(id, new(epoch!, reader!, upload, owner != null), key!, owner);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or
             InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
@@ -103,10 +128,18 @@ internal sealed class FcsAccess
     private static string Mac(byte[] key, string text) =>
         Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
-    internal string UsbPayload(JsonElement hello, string requestId, string command, string payload)
+    internal string UsbPayload(JsonElement hello, string requestId, string command, string payload,
+        string directory, FcsPin? expected = null)
     {
         if (ownerKey == null) throw Denied();
         var nonce = Challenge(hello);
+        // The serial queue and challenge may have outlived the originating
+        // grant. Never switch credentials on an already authorized operation.
+        expected?.Require(Scope);
+        var current = Load(directory, id, usb: true);
+        if (current?.ownerKey == null || current.Scope != Scope ||
+            !CryptographicOperations.FixedTimeEquals(current.ownerKey, ownerKey) ||
+            !CryptographicOperations.FixedTimeEquals(current.readKey, readKey)) throw Denied();
         var proof = Mac(ownerKey, $"USB\n{id}\n{Scope.OwnershipId}\n{nonce}\n{requestId}\n{command}\n{payload}");
         return $"@{nonce}:{proof}:{payload}";
     }

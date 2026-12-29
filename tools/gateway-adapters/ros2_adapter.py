@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 import urllib.error
 import urllib.request
-from common import Publisher, fields, load
+from common import ACCESS_PINS, Publisher, fields, load, may_export, require_access
 
 # Fixed types/fields; configuration never supplies a Python expression or module.
 TYPES = {"std_msgs/msg/Float64": ("data",), "std_msgs/msg/Int64": ("data",),
@@ -41,7 +41,8 @@ def validate(config):
     if not exports and not config["inputs"]:
         raise ValueError("No inputs or exports configured")
     for item in exports:
-        fields(item, ("deviceId", "sensorId", "signalId", "topic", "unit", "valueType"))
+        fields(item, ("deviceId", "sensorId", "signalId", "topic", "unit", "valueType"), ACCESS_PINS)
+        require_access(item)
         if (not re.fullmatch(r"/fcs/telemetry/[A-Za-z_][A-Za-z0-9_/]*", item["topic"]) or item["topic"] in topics or
                 item["deviceId"].startswith("ext-") or item["valueType"] not in ("number", "integer", "boolean", "string") or
                 any(not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", item[k]) for k in ("deviceId", "sensorId", "signalId"))):
@@ -101,6 +102,8 @@ class Reader:
                 if len(values) != 1:
                     continue
                 v = values[0]
+                if not may_export(item, v):
+                    continue
                 if v["valid"] is not True or v["fresh"] is not True:
                     result[index]["status"] = v["status"]
                     continue

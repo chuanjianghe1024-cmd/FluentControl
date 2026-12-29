@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlsplit
 import uuid
 
-from common import fields, load
+from common import fields, load, is_c3, require_access, may_export
 from gateway_mount import post, rpc, subscriptions
 
 PERMISSIONS = {"wol.send", "sampling.set"}
@@ -126,17 +126,6 @@ def private_file(path, *, directory=False):
         require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
 
 
-def is_c3(device):
-    return re.fullmatch("c3-bh1750-[0-9a-f]{12}", device) is not None
-
-
-def require_access(spec):
-    actual = is_c3(spec["deviceId"])
-    require(actual == ("ownershipId" in spec) == ("readerId" in spec))
-    if actual:
-        require(all(re.fullmatch("[0-9a-f]{32}", spec[key]) for key in ("ownershipId","readerId")))
-
-
 def pin_access(spec, args):
     if is_c3(spec["deviceId"]):
         spec.update(ownershipId=getattr(args,"ownership_id",None),readerId=getattr(args,"reader_id",None))
@@ -146,8 +135,7 @@ def pin_access(spec, args):
 def authorize(spec, row, upload):
     if is_c3(spec["deviceId"]):
         require_access(spec)
-        require(all(spec[k]==row.get(k) for k in ("deviceId","ownershipId","readerId"))
-                and row.get("storageAllowed") is True and (not upload or row.get("uploadAllowed") is True))
+        require(may_export(spec, row, upload=upload))
 
 
 def init(directory, origin, device, args=None):
@@ -192,11 +180,20 @@ def send_wol(target):
     return "sent"
 
 
-def set_sampling(gateway, device, value):
+def set_sampling(gateway, device, value, entry=None):
     require(os.name == "nt" and gateway == {"pipe": True} and value in PERIODS)
     validate_device(device)
+    pins = {}
+    if is_c3(device):
+        require(entry and entry.get("deviceId") == device)
+        sensor = dict(deviceId=device, sensorId="ambient-01", signalId="illuminance")
+        row, = subscriptions(gateway, [sensor])
+        authorize(entry,row,False)
+        require(row.get("controlAllowed") is True)
+        require(row["valid"] is True and row["fresh"] is True and row["status"]=="ready")
+        pins = dict(expectedOwnershipId=entry["ownershipId"],expectedReaderId=entry["readerId"])
     settings = dict(sensorId="ambient-01", enabled=True, intervalMs=int(value))
-    result = rpc(gateway, dict(operation="node.request", deviceId=device, port="AUTO",
+    result = rpc(gateway, dict(operation="node.request", deviceId=device, port="AUTO",**pins,
                                command="sampling.set", arguments=settings))
     require(result["protocol"] == "fcs-gateway/1" and result["transport"] == "usb")
     response = result["result"]
@@ -298,9 +295,12 @@ class Link:
 
     def live_authority(self):
         if is_c3(self.device):
+            require(self.cfg["gateway"] is not None)
             sensor = dict(deviceId=self.device, sensorId="ambient-01", signalId="illuminance")
             row, = subscriptions(self.cfg["gateway"], [sensor])
             authorize(self.cfg,row,False)
+            if self.cfg["allow"]:
+                require(row.get("controlAllowed") is True)
             require(row["valid"] is True and row["fresh"] is True and row["status"]=="ready")
 
     def sample(self):
@@ -342,6 +342,8 @@ class Link:
             self.live_authority()
             if action == "wol.send":
                 return send_wol(self.cfg["desktop"])
+            if is_c3(self.device):
+                return set_sampling(self.cfg["gateway"],self.device,value,self.cfg)
             return set_sampling(self.cfg["gateway"], self.device, value)
         except ERRORS:
             return "unknown"  # Never repeat a command if dispatch may have succeeded.
