@@ -183,9 +183,11 @@ internal static class FcsGatewayCommands
                             registry.ReportUsb(new[] { new UsbDevice(reply.Port, identity) });
                         }
                         var row = FcsSignalCatalog.SignalValue(frame, model, sensor, signal);
+                        var observed = FcsSubscriptions.ObservationTime(row, row.GetProperty("sequence").GetInt64(),
+                            row.GetProperty("uptimeMs").GetInt64(), DateTimeOffset.UtcNow, 0);
                         return new(new { protocol = Protocol, deviceId = identity, sensorId = sensor,
                             signalId = signal, unit = row.GetProperty("unit"), value = row.GetProperty("value"),
-                            timestamp = DateTimeOffset.UtcNow, transport });
+                            timestamp = DateTimeOffset.FromUnixTimeMilliseconds(observed.ObservedAtMs), transport });
                     }
                     if (!FcsSignalCatalog.LegacyLight(sensor, signal))
                         return new(new { protocol = Protocol, error = "signal_read_not_implemented" });

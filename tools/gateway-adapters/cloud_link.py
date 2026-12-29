@@ -183,7 +183,8 @@ def set_sampling(gateway, device, value):
 
 
 def validate(config):
-    fields(config, ("id", "origin", "deviceId", "tokenFile", "gateway", "telemetry", "allow"), ("desktop",))
+    fields(config, ("id", "origin", "deviceId", "tokenFile", "gateway", "telemetry", "allow"), ("desktop", "archive"))
+    require(type(config.get("archive", False)) is bool)
     canonical_id(config["id"])
     origin_host(config["origin"])
     validate_device(config["deviceId"])
@@ -247,13 +248,13 @@ class Link:
         private_write(self.pin, json.dumps(dict(**self.context, **owner)).encode())
         print("Owner public key pinned. No actions enabled by pairing.")
 
-    def activate(self):
+    def activate(self, *, archive=False):
         private_file(self.pin)
         pin = load(self.pin)
         fields(pin, (*self.context.keys(), "publicKey", "ownerId"))
         require(all(pin[k] == v for k, v in self.context.items()))
         validate_owner(pin["ownerId"])
-        require(self.cfg["telemetry"] or self.cfg["allow"])
+        require(self.cfg.get("archive") is True if archive else self.cfg["telemetry"] or self.cfg["allow"])
         self.key = read_public(pin["publicKey"])
         self.key_hash = sha(decode(pin["publicKey"], 256)).hex()
         self.owner = pin["ownerId"]

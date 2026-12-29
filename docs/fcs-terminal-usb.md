@@ -38,6 +38,45 @@ python tools/gateway-adapters/terminal_usb.py --port COM7 --device-id s3-0102030
 - 每个 `children` 条目对应一路信号，最多四路。同一 C3 的多路信号应指向同一地址。地址须为私网 IPv4，最后一段为 1 至 254。下级 C3 查询使用可信局域网的 HTTP 8766。
 - `share` 允许把这一路交给指定上级。`lan` 独立控制 S3 的匿名 HTTP 只读访问，只有至少一路开启时才监听 8766。上级回传的数据不会从该接口共享。两个开关在独立示例中均关闭。
 
+### 可选的 S3 独立直传
+
+先用 `status` 和 `read` 核对目标及本地别名，再通过所有者网页新建一个 60 秒归档链接。将私有 `fcs-archive/1` 授权 JSON 保存到仓库外仅本人可读的文件。核对可信 HTTPS 域名、流名和单位。不要把文件内容粘贴到命令行。指定一个可达的独立 NTP 服务器。
+
+```powershell
+$terminal = "tools/gateway-adapters/terminal_usb.py"
+$board = @("--port", "COM7", "--device-id", "s3-010203040506")
+python $terminal @board archive desk --grant "$HOME/private/grant.json" --time-host clock.home.arpa --confirm-upload
+python $terminal @board status
+```
+
+成功后等待 USB 重新枚举，删除电脑上的授权文件。S3 可脱离 PC 和上级工作。配置只授权一个本地信号，不允许上级导入项。只有校时成功后的新采样进入 UTC 分钟聚合，USB 本地历史不会补传。令牌通过 USB 写入 NVS，预览版不提供物理防提取保证。
+
+- 保持局域网、C3 和 NTP 可用，断开公网几分钟。用 `read` 核对实时读数，观察 `archivePending` 增加。上级退避和直传退避相互独立。
+- 恢复公网，确认 `archiveThrough` 按 Unix 秒推进，`archivePending` 下降。PSRAM 最多保留 180 个已完成分钟，溢出查看 `archiveDropped`。断电丢失队列。
+- `archiveStatus` 为 `waiting_clock` 时检查授时。若为 `blocked`，核对域名和授权并重新签发。停止上传用 `python $terminal @board unarchive`。停用、重新配置或重置都会清掉待传数据，无法撤回已经发送的请求。换账号还需在网站撤销原链接。
+
+### 断网与分钟历史
+
+在只有局域网的环境下，S3 可继续读取本地 C3。独立模式不需要外网授时。挂载到本地上级时可把 `parent.timeHost` 指向局域网 NTP 服务器。关闭外网和关闭 Wi-Fi 的效果不同。Wi-Fi 断开后，C3 的实时读数会失效，仍可通过 USB 查看本次启动以来保留的历史。
+
+支持 `terminal.history` 的开发固件可用以下命令查看本地别名 `desk` 的最近 8 条分钟统计。把别名、端口和设备 ID 换成实际值。历史不走 LAN，不会自动上传，也不作为实时读数使用。
+
+```powershell
+$terminal = "tools/gateway-adapters/terminal_usb.py"
+$board = @("--port", "COM7", "--device-id", "s3-010203040506")
+python $terminal @board status
+$page = python $terminal @board history desk --limit 8 | ConvertFrom-Json
+$page.history.buckets | Format-Table
+if ($null -ne $page.history.nextBeforeMs) {
+    python $terminal @board history desk --boot-id $page.history.bootId --before-ms $page.history.nextBeforeMs
+}
+```
+
+- 每个本地信号保留最近 60 个启动计时分钟，含当前分钟。未采到的分钟跳过。每页 1–8 条，从新到旧。需要更多记录时，传入同一页的 `bootId` 和 `nextBeforeMs`，不包含边界分钟。没有下一页时省略 `nextBeforeMs`。
+- `startMs` 是板子启动后的单调毫秒，不能当成 UTC。`closed=false` 表示当前分钟尚未结束。数值有样本数、最小值、最大值、平均值和末值，布尔量记录样本数、真值次数和末值。统计仅包含成功的新观测。传感器中断不会补零，记录只在 PSRAM 内保留，重启或修改配置后清空。
+- 新版 `status` 的 `historyReady` 表示开机时已分配历史缓冲。`storageReady` 只表示配置存储可写。旧固件可照常运行 `status` 和 `read`。内存不足、未配置本地信号或旧固件缺少操作时，历史命令提示不可用。
+- 可停止上级服务测试降级。观察 `parentFailures` 和 `retryInMs`，确认 `parentCircuit` 先进入 backoff，连续三次失败后进入 open，最长等 60 秒再做一次 half_open 探测。收到有效响应后恢复 closed，独立模式显示 disabled。期间 `read` 的本地 C3 数据应继续更新，失效的上级读数不应复现。重启后请从第一页重新查询。
+
 ## 3. 选择输入输出模块
 
 `fcs-io/1` 描述板级驱动与逻辑端口的固定组合。一个文件对应一个模块，严格接受 `protocol`、`id`、`driver`、`port` 四个字段。每个 ID 最多启用一次。方向由固件报告。
@@ -93,3 +132,5 @@ python tools/gateway-adapters/terminal_usb.py --port COM7 --device-id s3-0102030
 ## English
 
 Use an explicit USB port and run `status` before provisioning an ESP32-S3-BOX-3. Select a standalone or mounted profile and pass the exact S3 device ID for every change. Credentials are supplied separately. Module manifests only select built-in drivers. Verify readings, mute and speaker output after reboot. The tests simulate the serial device.
+
+With compatible firmware, use `history desk` to read a local alias over USB. The terminal keeps up to 60 one-minute buckets per local signal in volatile PSRAM. Times are relative to the current boot. The upper Gateway can be offline while C3 polling continues over the LAN. Use `status` to inspect the retry delay and circuit state.

@@ -100,6 +100,8 @@ FCM 对应 `fc-sensor-models`，FCSD 对应 `FCS-Drivers`；这些简称不改�
 
 **当前状态：FCSD 尚无已发布附件，因此上述完整下载自制流程尚未开放。** FC 的已发布版本、开发分支功能和未来固件包不能视为同一套已验证组合；公开的完整接线/首次安装资料、首个固件及按需 Gateway 包、实机联调仍需补齐。L7 外壳实物配合及生产摆盘也仍待验证。下载 GitHub 自动生成的 Source code ZIP 不能代替固件包。
 
+[离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。
+
 **神牛 LE300Bi 蓝牙桥预览**　[扫描、配网与照度联动](docs/fcs-godox.md)。FCS C3 或 S3-BOX-3 提供蓝牙，Windows/Linux 主机运行 USB 适配器。可只读预览，明确授权后才调灯。配网会影响原有 App 绑定，尚待实机验证。
 
 **S3 桌面助手开发预览**　[ESP32-S3-BOX-3 配置与验证](docs/fcs-terminal.md)涵盖屏幕、触控、麦克风和扬声器。S3 可独立读取 C3，也能挂载到上级 Gateway、回显指定读数并通过可选的本地语音服务提问。FC 沿用勾选订阅。
@@ -220,6 +222,8 @@ FCM refers to `fc-sensor-models`; FCSD refers to `FCS-Drivers`. These abbreviati
 6. **Validate, then enable**: leave automation off initially. Verify device identity, readings that respond to light/shade, offline status after disconnect and recovery after reconnect. Confirm manual monitor brightness control before explicitly enabling automation; check limits, HDR restrictions and manual override. Record the FC, firmware, Gateway (if used) and model versions with test results.
 
 **Current status: FCSD has no published assets, so the complete download-and-build workflow is not available yet.** Released FC versions, development-branch features and future firmware packages are not a single validated combination. Complete public wiring/first-install instructions, initial firmware and any required Gateway packages, and physical end-to-end validation remain pending. L7 physical fit and production plates also need validation. GitHub's generated Source code ZIP is not a firmware package.
+
+[Offline history and optional sync](docs/fcs-history.md) adds C3 observation time, a local Windows, Linux or NAS journal and individual direct upload grants for phones and S3. Uploads are off by default. The site has not been deployed.
 
 **Godox LE300Bi preview**　[Scan, provision and follow ambient light](docs/fcs-godox.md) using a C3 or S3-BOX-3 as a USB BLE bridge. A local Windows/Linux adapter handles lighting and optional readback subscriptions. Preserve existing app bindings. Hardware testing is pending.
 

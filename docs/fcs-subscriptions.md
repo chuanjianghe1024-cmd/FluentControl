@@ -16,6 +16,12 @@ This preview shares one internal Gateway subscription core while retaining separ
 
 Multiple consumers share device reads and cannot refresh a sample merely by fetching it again. Independent adapters keep their native dependencies and wire protocols. Sharing and cloud upload remain explicit, separate capabilities; this API neither enables them nor replays delayed cloud/history records as live samples.
 
+## 采样时间 / Event time
+
+新版样本增加 observedAtMs（Unix 毫秒）、clock（synced 或 estimated）、sourceBootId（可空）。设备转换完成时的时间优先，未校时使用首次接收时间减已知年龄估算。receivedAtUtc 仍记录接收时间。读取缓存不会使样本变新。启动标识用于区分重启后重复的序号。采样时间不赋予控制权限。参见[本地历史](fcs-history.md)。
+
+Read observedAtMs for event time and receivedAtUtc for receipt time. Preserve clock quality. A nullable sourceBootId distinguishes reused counters across restarts. Do not refresh a sample by reading it again.
+
 ## API
 
 Windows 使用同用户 pipe `FluentControl.FcsGateway.v1`，每次请求一行 JSON；HTTP host 使用 `POST /rpc` 和现有只读 `gateway.token`。示例首次请求：

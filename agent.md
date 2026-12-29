@@ -1,5 +1,9 @@
 # FluentControl 项目结构、开发规范与计划
 
+## 离线历史（2026-12-29）
+
+[离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。 校时用 clock_usb.py。独立进程 history_agent.py 维护 SQLite 与可选断点补传。配套 FCW 迁移 005，S3 为单路整分钟，手机只在前台传。继续验证断网、重启、校时、三端去重与配对撤销。
+
 ## 神牛 LE300Bi USB 桥（2026-12-29）
 
 参见 [Gateway 实测指南](docs/fcs-godox.md)。板端固件由 FCS 仓库维护。主机在 tools/gateway-adapters 下复用 terminal_usb.UsbLink，godox_bridge 负责 USB 会话，godox_driver 对接固定版本的可选 Mesh 库，godox_usb 负责显式配网、预览和执行照度预设以及发布回读值。USB 独占，FC 只订阅，禁止把密钥、通用 BLE 写入或未确认的请求值加入订阅。安装 requirements-godox.txt 后运行 python -m unittest discover -s tests/fcs-adapters -v 可额外覆盖真实依赖的离线传输测试。尚需两种板型的配网、照度联动、面板对照和 Wi-Fi 共存实测。不要在已绑定的灯上自动重置或重新配网。

@@ -94,6 +94,8 @@ jobs:
             tools/gateway-adapters/*.py
             tools/gateway-adapters/requirements-godox.txt
             docs/fcs-godox.md
+            docs/fcs-history.md
+            docs/fcs-history-nas.md
             deploy/adapters/*.json
             deploy/adapters/*.xml
             docs/fcs-adapters.md

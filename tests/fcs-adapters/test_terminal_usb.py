@@ -54,6 +54,31 @@ class Port:
         self.closed = False
         self.fault = None
 
+    def enable_archive(self):
+        self.actions.append(dict(id="sensors.list", state="available", scope="device", access="read",
+                                 transports=["usb", "lan"], parameters=[]))
+        for op in ("archive", "unarchive"):
+            params = [dict(name="deviceId", type="string", required=True)]
+            if op == "archive":
+                params.append(dict(name="configuration", type="object", required=True))
+            self.actions.append(dict(id="terminal." + op, state="available", scope="device", access="write",
+                                     transports=["usb"], parameters=params))
+        self.profile.update(archiveEnabled=True, archiveSensor="desk", archivePending=2, archiveThrough=1770000000,
+                            archiveStatus="backoff", archiveFailures=1, archiveDropped=0)
+
+    def enable_history(self):
+        self.actions.append(dict(id="terminal.history", state="available", scope="device", access="read",
+                                 transports=["usb"], parameters=[
+                                     dict(name=name, type=kind, required=name == "sensorId")
+                                     for name, kind in (("sensorId", "string"), ("limit", "integer"),
+                                                        ("bootId", "string"), ("beforeMs", "integer"))]))
+        self.profile.update(historyReady=True, parentCircuit="open", parentFailures=4, retryInMs=8000)
+        self.history = dict(protocol="fcs-terminal-history/1", bootId="b"*32, sensorId="desk",
+                            signalId="illuminance", unit="lx", valueType="number", timebase="uptime_ms",
+                            uptimeMs=62000, bucketMs=60000, capacity=60, nextBeforeMs=60000,
+                            buckets=[dict(startMs=60000, closed=False, count=2, firstSequence=12,
+                                          lastSequence=13, min=10, max=20, avg=15, last=20)])
+
     def close(self):
         self.closed = True
 
@@ -73,6 +98,14 @@ class Port:
                          extensions={"fcs.terminal": self.profile})
         elif op == "terminal.info":
             reply.update(extensions={"fcs.terminal": self.profile})
+        elif op == "terminal.history":
+            if self.fault == "reboot":
+                reply.update(ok=False, error={"code": "boot_changed"})
+            else:
+                reply.update(extensions={"fcs.history": self.history})
+        elif op == "sensors.list":
+            reply.update(sensors=[dict(id=alias, signals=[dict(id="illuminance", unit="lx", readable=True)])
+                                  for alias in ("desk", "hall")])
         elif op == "gateway.snapshot":
             reply.update(data=[dict(sensorId="desk", signalId="illuminance", unit="lx", valid=True, fresh=True,
                                     value=10.5, status="ready", extensions={"fcs.terminal": {"ageMs": 50}}),
@@ -127,6 +160,105 @@ class TestUSB(unittest.TestCase):
         self.assertEqual(data["desk"]["value"], 10.5)
         self.assertIsNone(data["hall"]["value"])
         self.assertEqual(self.port.sent[-1], ("gateway.snapshot", {}))
+
+    def test_archive_selection_redaction_and_disable(self):
+        grant = dict(protocol="fcs-archive/1", origin="https://archive.example.com", stream="ambient_1",
+                     id="5b33457d-bbb2-4895-840b-e725d08c0c9f", unit="lx", period=60, token=secrets.token_hex(32))
+        path = self.path / "archive.json"
+        path.write_text(json.dumps(grant))
+        flags = ["--grant", str(path), "--time-host", "clock.home.arpa", "--confirm-upload"]
+        args = [*self.id_args, "archive", "desk", *flags]
+        self.invoke(*args, ok=False)  # older board
+        self.port.enable_archive()
+        self.port.profile["token"] = grant["token"]
+        status = self.invoke("status")
+        self.assertEqual(status["archiveStatus"], "backoff")
+        self.assertNotIn(grant["token"], str(status))
+        self.assertEqual(self.invoke(*args), dict(deviceId=DEVICE, accepted="archive"))
+        self.assertEqual(self.port.sent[-1], ("terminal.archive", dict(deviceId=DEVICE, configuration=dict(
+            sensorId="desk", timeHost="clock.home.arpa", grant=grant))))
+        self.port.fault = "reject"
+        self.assertNotIn(grant["token"], self.invoke(*args, ok=False))
+        self.port.fault = None
+        self.assertEqual(self.invoke(*self.id_args, "unarchive")["accepted"], "unarchive")
+        self.assertEqual(self.port.sent[-1], ("terminal.unarchive", {"deviceId": DEVICE}))
+        self.port.sent.clear()
+        self.invoke(*self.id_args, "archive", "hall", *flags, ok=False)  # imported
+        self.invoke(*args[2:], ok=False)  # missing device ID
+        for changes in (dict(period=True), dict(period=1), dict(unit="Cel"), dict(token="0"*64),
+                        dict(stream="bad.alias"), dict(origin="http://test.example"), dict(extra=True),
+                        dict(origin="https://user@archive.example"), dict(origin="https://host.example/path")):
+            path.write_text(json.dumps(dict(grant, **changes)))
+            self.assertNotIn(grant["token"], self.invoke(*args, ok=False))
+        self.assertFalse(any(op == "terminal.archive" for op, _ in self.port.sent))
+
+    def test_history_is_optional_and_usb_read_only(self):
+        self.assertNotIn("historyReady", self.invoke("status"))
+        self.assertIn("No USB history", self.invoke("history", "desk", ok=False))
+        self.port = Port()
+        self.port.enable_history()
+        state = self.invoke("status")
+        self.assertTrue(state["historyReady"])
+        self.assertEqual((state["parentCircuit"], state["parentFailures"], state["retryInMs"]), ("open", 4, 8000))
+        result = self.invoke(*self.id_args, "history", "desk", "--limit", "1")
+        self.assertEqual(result, {"deviceId": DEVICE, "history": self.port.history})
+        self.assertEqual(self.port.sent[-1], ("terminal.history", {"sensorId": "desk", "limit": 1}))
+        page = self.port.history
+        before = page.pop("nextBeforeMs")
+        page["buckets"][0].update(startMs=0, closed=True, firstSequence=10, lastSequence=11)
+        self.assertEqual(self.invoke("history", "desk", "--before-ms", str(before), "--boot-id",
+                                     page["bootId"])["history"], page)
+        self.assertEqual(self.port.sent[-1], ("terminal.history", dict(sensorId="desk", limit=8,
+                                                                       bootId=page["bootId"], beforeMs=60000)))
+        self.port.fault = "reboot"
+        self.assertIn("restarted", self.invoke("history", "desk", "--before-ms", str(before),
+                                              "--boot-id", page["bootId"], ok=False))
+        self.assertTrue(self.port.closed)
+
+    def test_boolean_history_no_fake_numeric_average(self):
+        self.port.enable_history()
+        del self.port.history["nextBeforeMs"]
+        self.port.history.update(signalId="motion", unit="1", valueType="boolean", buckets=[
+            dict(startMs=0, closed=True, count=5, firstSequence=1, lastSequence=5, last=True, trueCount=4)])
+        self.assertEqual(self.invoke("history", "desk")["history"]["buckets"][0]["trueCount"], 4)
+        self.port.history["buckets"][0]["trueCount"] = 6
+        self.invoke("history", "desk", ok=False)
+
+    def test_history_does_not_trust_unknown_fields_windows_or_capabilities(self):
+        for extra in (["--limit", "9"], ["--before-ms", "60000"], ["--boot-id", "b"*32],
+                      ["--before-ms", "333", "--boot-id", "b"*32]):
+            self.invoke("history", "desk", *extra, ok=False)
+            self.assertEqual(self.port.sent, [])
+        for fault in ("transport", "required", "access", "memory", "wait", "state"):
+            self.port = Port()
+            self.port.enable_history()
+            op = self.port.actions[-1]
+            if fault == "transport":
+                op["transports"].append("lan")
+            if fault == "required":
+                op["parameters"][1]["required"] = True
+            if fault == "access":
+                op["access"] = "write"
+            if fault == "memory":
+                self.port.profile["historyReady"] = False
+            if fault == "wait":
+                self.port.profile["retryInMs"] = 60001
+            if fault == "state":
+                self.port.profile["parentCircuit"] = self.password.read_text().strip()
+            self.invoke("history", "desk", ok=False)
+            self.assertTrue(all(op in ACTIONS for op, _ in self.port.sent))
+        for change in (dict(sensorId="other"), dict(bootId="x"), dict(timebase="utc"),
+                       dict(token=self.password.read_text().strip()), dict(nextBeforeMs=0)):
+            self.port = Port()
+            self.port.enable_history()
+            self.port.history.update(change)
+            self.invoke("history", "desk", "--limit", "1", ok=False)
+        for change in (dict(count=0), dict(last=True), dict(avg=50), dict(startMs=0),
+                       dict(closed=True), dict(startMs=120000)):
+            self.port = Port()
+            self.port.enable_history()
+            self.port.history["buckets"][0].update(change)
+            self.invoke("history", "desk", "--limit", "1", ok=False)
 
     def test_io_schema_matches_driver_table_and_examples(self):
         schema = usb.load(EXAMPLES / "io.schema.json")

@@ -12,7 +12,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         public string Id => DeviceId + "/" + SensorId + "/" + SignalId;
     }
     private sealed record Observation(JsonElement Value, string ValueType, string Unit, long Sequence, long UptimeMs,
-        DateTimeOffset ReceivedAtUtc, long ReceivedTicks, double InitialAge, int MaximumAge, string Transport);
+        DateTimeOffset ReceivedAtUtc, long ReceivedTicks, double InitialAge, int MaximumAge, string Transport, long ObservedAtMs, string Clock, string? SourceBoot);
     private sealed class Entry(Key key)
     {
         public readonly Key Key = key;
@@ -96,6 +96,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         return new { deviceId = entry.Key.DeviceId, sensorId = entry.Key.SensorId, signalId = entry.Key.SignalId,
             valueType = s?.ValueType, unit = s?.Unit, value = valid ? (object?)s!.Value : null, valid, fresh = valid,
             status = entry.Status, sequence = s?.Sequence ?? 0, uptimeMs = s?.UptimeMs ?? 0,
+            observedAtMs = s?.ObservedAtMs, clock = s?.Clock, sourceBootId = s?.SourceBoot,
             receivedAtUtc = s?.ReceivedAtUtc, sampleAgeMilliseconds = s == null ? (int?)null : (int)Math.Min(int.MaxValue, Age(s)),
             maxAgeMilliseconds = s?.MaximumAge, transport = s?.Transport };
     }
@@ -159,6 +160,37 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         return JsonSerializer.SerializeToElement(new { protocol = "fcs-node/2", deviceId = key.deviceId, ok = true, data = response.GetProperty("samples") });
     }
     private static string String(JsonElement item, string name) => item.GetProperty(name).GetString() ?? throw new InvalidDataException("Missing sample field.");
+    internal static (long ObservedAtMs, string Clock, string? SourceBootId) ObservationTime(
+        JsonElement value, long sequence, long uptime, DateTimeOffset received, double age)
+    {
+        // Freeze event time at first observation. A host timestamp is an estimate for
+        // legacy/uncalibrated nodes and can never make a delayed sample fresher.
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long observed = Math.Min(received.ToUnixTimeMilliseconds(), nowMs - (long)Math.Min(age, int.MaxValue));
+        string clock = "estimated";
+        string? boot = null;
+        if (value.TryGetProperty("extensions", out var metadata) && metadata.ValueKind == JsonValueKind.Object &&
+            metadata.TryGetProperty("fcs.observation", out var stamp))
+        {
+            var id = String(stamp, "bootId");
+            if (id.Length != 32 || !id.All(c => c is >= 'a' and <= 'f' or >= '0' and <= '9')
+                || stamp.GetProperty("sequence").GetInt64() != sequence || stamp.GetProperty("uptimeMs").GetInt64() != uptime)
+                throw new InvalidDataException("Invalid observation identity.");
+            boot = id;
+            var kind = String(stamp, "clock");
+            var utc = stamp.GetProperty("observedAtMs");
+            if (kind == "synced" && utc.ValueKind == JsonValueKind.Number && utc.TryGetInt64(out var ms)
+                && ms >= 1704067200000L && ms <= nowMs + 1000)
+            {
+                observed = ms;
+                clock = "synced";
+            }
+            else if (kind != "uptime" || utc.ValueKind != JsonValueKind.Null)
+                throw new InvalidDataException("Invalid observation timestamp.");
+        }
+        return (observed, clock, boot);
+    }
+
     private void Apply(Entry entry, JsonElement envelope)
     {
         if (String(envelope, "protocol") != "fcs-gateway/1") throw new InvalidDataException("Wrong Gateway envelope.");
@@ -188,7 +220,10 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
             throw new InvalidDataException("Invalid sample timing.");
         maximum = Math.Min(maximum, 60000); // A slower source cannot extend the live subscription ceiling.
         age = Math.Max(age, Math.Max(0, (DateTimeOffset.UtcNow - received).TotalMilliseconds));
-        if (entry.Sample is { } old && old.Sequence == sequence && old.UptimeMs == uptime)
+        var (observed, clock, boot) = ObservationTime(value, sequence, uptime, received, age);
+        if (clock == "synced")
+            age = Math.Max(age, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - observed);
+        if (entry.Sample is { } old && old.Sequence == sequence && old.UptimeMs == uptime && old.SourceBoot == boot)
         {
             if (old.Value.GetRawText() != scalar.GetRawText() || old.Unit != unit || old.ValueType != type)
                 throw new InvalidDataException("Sample changed without a new sequence.");
@@ -198,7 +233,7 @@ internal sealed class FcsSubscriptions(Func<string, CancellationToken, Task<Json
         }
         else
         {
-            entry.Sample = new(scalar.Clone(), type, unit, sequence, uptime, received, Stopwatch.GetTimestamp(), age, maximum, transport);
+            entry.Sample = new(scalar.Clone(), type, unit, sequence, uptime, received, Stopwatch.GetTimestamp(), age, maximum, transport, observed, clock, boot);
             entry.Version = ++revision; Pulse();
         }
         Status(entry, Age(entry.Sample) <= entry.Sample.MaximumAge ? "ready" : "stale");

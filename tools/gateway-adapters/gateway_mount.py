@@ -55,6 +55,15 @@ def access_headers(url, path, *, control=False):
     return {"CF-Access-Client-Id": spec["clientId"], "CF-Access-Client-Secret": spec["clientSecret"]}
 
 
+class ResponseError(ValueError):
+    """Status only. Do not surface remote response bodies or credentials."""
+    def __init__(self, response):
+        super().__init__("Remote endpoint rejected request")
+        self.status = response.status
+        value = response.getheader("Retry-After", "")
+        self.retry_after = min(int(value), 86400) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value) else 0
+
+
 def post(url, key, body, timeout=3, *, access_file=None, control=False):
     # Do not inherit proxy settings or follow redirects with a bearer token.
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
@@ -72,7 +81,8 @@ def post(url, key, body, timeout=3, *, access_file=None, control=False):
     try:
         con.request("POST", u.path, json.dumps(body, allow_nan=False).encode(), headers)
         response = con.getresponse()
-        require(response.status == 200)
+        if response.status != 200:
+            raise ResponseError(response)
         raw = response.read(131073)
         require(len(raw) <= 131072)
         return json.loads(raw)

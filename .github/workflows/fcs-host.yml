@@ -55,3 +55,8 @@ jobs:
           docker run --rm fcs-host:test --self-test
           python3 scripts/test-fcs-host.py --docker fcs-host:test
           docker compose -f deploy/fcs/compose.yaml config --quiet
+      - name: Verify optional local history container
+        run: |
+          docker compose -f deploy/fcs/compose.yaml -f deploy/fcs/compose.history.yaml config --quiet
+          docker build -f deploy/fcs/Dockerfile --target history -t fcs-history:test .
+          docker run --rm --read-only --network none --tmpfs /tmp:mode=1777 fcs-history:test init /tmp/journal --device c3-test --token-file /data/gateway.token --url http://127.0.0.1:8080/rpc

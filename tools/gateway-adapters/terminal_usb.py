@@ -24,7 +24,11 @@ NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192
 DEVICE = r"s3-[a-f0-9]{12}"
 GATEWAY = r"gw-[a-f0-9]{32}"
 ALIAS = r"[a-z][a-z0-9-]{0,15}"
-WRITE = {"configure", "reset", "mute", "chime"}
+WRITE = {"configure", "reset", "mute", "chime", "archive", "unarchive"}
+BOOT = r"[a-f0-9]{32}"
+MINUTE = 60_000
+PAGE_SIZE = 8
+HISTORY_RANGES = {"illuminance": (0, 200000), "temperature": (-100, 200), "humidity": (0, 100)}
 
 
 class SetupError(Exception):
@@ -130,6 +134,36 @@ def configuration(args, gateway):
     return cfg
 
 
+def hostname(host):
+    return isinstance(host, str) and len(host) <= 127 and all(
+        matches(label, r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?") for label in host.split("."))
+
+
+def archive_configuration(args, board, status):
+    check(args.confirm_upload and matches(args.sensor, ALIAS) and hostname(args.time_host),
+          "Select a local alias, time server and confirm upload")
+    grant = load(args.grant)
+    fields(grant, ("protocol", "origin", "id", "stream", "unit", "period", "token"))
+    origin = grant["origin"]
+    check(grant["protocol"] == "fcs-archive/1" and matches(origin, r"https://[a-z0-9.-]+\.[a-z]{2,}")
+          and hostname(origin[8:]) and matches(grant["id"], r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+          and matches(grant["stream"], r"[a-z][a-z0-9_-]{0,31}")
+          and type(grant["period"]) is int and grant["period"] == 60
+          and matches(grant["token"], r"[a-f0-9]{64}") and int(grant["token"], 16) != 0,
+          "Invalid archive grant")
+    sensors = board.request("sensors.list")["sensors"]
+    check(isinstance(sensors, list) and status["localCount"] <= len(sensors) <= 8)
+    # fcs-s3/1 lists local bindings first. Firmware checks the selection again.
+    indices = [i for i, row in enumerate(sensors) if row["id"] == args.sensor]
+    check(len(indices) == 1 and indices[0] < status["localCount"], "Choose an existing local C3 alias")
+    signals = sensors[indices[0]]["signals"]
+    check(isinstance(signals, list) and len(signals) == 1)
+    signal = signals[0]
+    check(signal["readable"] is True and signal["id"] in SIGNALS
+          and SIGNALS[signal["id"]] == signal["unit"] == grant["unit"], "Archive signal unit mismatch")
+    return {"sensorId": args.sensor, "timeHost": args.time_host, "grant": grant}
+
+
 def open_port(port):
     check(matches(port, r"(?i:COM[1-9][0-9]*|/dev/tty(?:ACM|USB)[0-9]+|/dev/cu\.usbmodem[A-Za-z0-9_.-]+)"),
           "Select a local COM, ttyACM, ttyUSB or cu.usbmodem port")
@@ -192,16 +226,75 @@ class UsbLink:
         raise SetupError("No matching USB reply, check status before retrying")
 
 
+def unsigned(value, high=2**32 - 1):
+    return type(value) is int and 0 <= value <= high
+
+
+def history_arguments(args):
+    check(matches(args.sensor, ALIAS) and 1 <= args.limit <= PAGE_SIZE,
+          "Use a local sensor alias and a page limit from 1 to 8")
+    params = {"sensorId": args.sensor, "limit": args.limit}
+    if args.before_ms is not None or args.boot_id is not None:
+        check(matches(args.boot_id, BOOT) and unsigned(args.before_ms, 2**53 - 1) and args.before_ms % MINUTE == 0,
+              "Use bootId and nextBeforeMs from the same previous page")
+        params.update(bootId=args.boot_id, beforeMs=args.before_ms)
+    return params
+
+
+def validate_history(page, params):
+    # Never interpret USB history as fresh data or print unknown board-supplied fields.
+    fields(page, ("protocol", "bootId", "sensorId", "signalId", "unit", "valueType", "timebase",
+                  "uptimeMs", "bucketMs", "capacity", "buckets"), ("nextBeforeMs",))
+    signal, now, buckets = page["signalId"], page["uptimeMs"], page["buckets"]
+    check(page["protocol"] == "fcs-terminal-history/1" and matches(page["bootId"], BOOT)
+          and page["bootId"] == params.get("bootId", page["bootId"])
+          and page["sensorId"] == params["sensorId"] and signal in SIGNALS and page["unit"] == SIGNALS[signal]
+          and page["timebase"] == "uptime_ms" and unsigned(now, 2**53 - 1)
+          and page["bucketMs"] == MINUTE and page["capacity"] == 60
+          and isinstance(buckets, list) and len(buckets) <= params["limit"])
+    boolean = signal in ("motion", "closed")
+    check(page["valueType"] == ("boolean" if boolean else "number"))
+    before = params.get("beforeMs", now + 1)
+    for row in buckets:
+        fields(row, ("startMs", "closed", "count", "firstSequence", "lastSequence", "last")
+               + (("trueCount",) if boolean else ("min", "max", "avg")))
+        start, count = row["startMs"], row["count"]
+        check(unsigned(start, now) and start % MINUTE == 0 and start < before
+              and now // MINUTE - start // MINUTE < 60 and row["closed"] is (now >= start + MINUTE)
+              and unsigned(count) and count > 0 and unsigned(row["firstSequence"]) and unsigned(row["lastSequence"]))
+        if boolean:
+            check(unsigned(row["trueCount"], count) and type(row["last"]) is bool)
+        else:
+            low, high = HISTORY_RANGES[signal]
+            check(all(type(row[k]) in (int, float) and low <= row[k] <= high
+                      for k in ("min", "max", "avg", "last")))
+            check(row["min"] <= row["last"] <= row["max"]
+                  and row["min"] - 1e-8 <= row["avg"] <= row["max"] + 1e-8)
+        before = start
+    if "nextBeforeMs" in page:
+        check(len(buckets) == params["limit"] and unsigned(page["nextBeforeMs"], now)
+              and 0 < page["nextBeforeMs"] == before)
+
+
 class Terminal(UsbLink):
+    def rejected(self, reply):
+        if reply.get("error", {}).get("code") == "boot_changed":
+            raise SetupError("Terminal restarted. Read history again without the previous cursor.")
+        super().rejected(reply)
+
     def identify(self, action):
         operations = self.request("operations.list")["operations"]
         needed = {"node.info", "operations.list", "terminal.info"}
         if action == "read":
             needed.add("gateway.snapshot")
-        if action in WRITE:
+        if action == "archive":
+            needed.add("sensors.list")
+        if action in WRITE or action == "history":
             needed.add("terminal." + action)
         for name in needed:
             items = [item for item in operations if item["id"] == name]
+            if name == "terminal.history" and not items:
+                raise SetupError("No USB history. Check firmware, local child bindings and historyReady.")
             check(len(items) == 1, "Missing or duplicate USB operation")
             item = items[0]
             write = name.removeprefix("terminal.") in WRITE
@@ -211,12 +304,15 @@ class Terminal(UsbLink):
                   and (not name.startswith("terminal.") or item["transports"] == ["usb"]),
                   "USB operation unavailable")
             expected = {"deviceId": "string"} if write else {}
-            if name == "terminal.configure":
+            if name in ("terminal.configure", "terminal.archive"):
                 expected["configuration"] = "object"
             if name == "terminal.reset":
                 expected["confirm"] = "string"
+            if name == "terminal.history":
+                expected = {"sensorId": "string", "limit": "integer", "beforeMs": "integer", "bootId": "string"}
             params = item["parameters"]
-            check(len(params) == len(expected) and all(p["required"] is True for p in params)
+            check(len(params) == len(expected)
+                  and all(p["required"] is (name != "terminal.history" or p["name"] == "sensorId") for p in params)
                   and {p["name"]: p["type"] for p in params} == expected, "Incompatible USB operation")
 
         node = self.request("node.info")
@@ -233,7 +329,8 @@ class Terminal(UsbLink):
               and profile["role"] in ("mounted", "standalone")
               and all(type(profile[k]) is bool for k in ("online", "muted", "storageReady", "wifi"))
               and type(profile["localCount"]) is int and 0 <= profile["localCount"] <= 4)
-        check(profile["storageReady"] or action not in ("configure", "reset"), "Terminal storage unavailable")
+        check(profile["storageReady"] or action not in ("configure", "reset", "archive", "unarchive"),
+              "Terminal storage unavailable")
         modules = {}
         for module in profile["modules"]:
             name = module["id"]
@@ -242,8 +339,25 @@ class Terminal(UsbLink):
                   and type(module["enabled"]) is bool and type(module["ready"]) is bool)
             modules[name] = {"enabled": module["enabled"], "ready": module["ready"]}
         check(len(modules) == len(MODULES))
-        return dict(deviceId=self.device, modules=modules, **{k: profile[k] for k in (
+        status = dict(deviceId=self.device, modules=modules, **{k: profile[k] for k in (
             "gatewayId", "role", "online", "muted", "localCount", "storageReady", "wifi")})
+        optional = {
+            "historyReady": lambda value: type(value) is bool,
+            "archiveEnabled": lambda value: type(value) is bool,
+            "archiveStatus": lambda value: value in ("disabled", "unavailable", "blocked", "waiting_clock",
+                                                       "offline", "sending", "open", "backoff", "ready"),
+            "archiveSensor": lambda value: matches(value, ALIAS),
+            "archivePending": lambda value: unsigned(value, 180),
+            "archiveThrough": lambda value: unsigned(value, 2**53 - 1) and value % 60 == 0,
+            "archiveDropped": unsigned, "archiveFailures": unsigned,
+            "parentCircuit": lambda value: value in ("disabled", "closed", "backoff", "open", "half_open"),
+            "parentFailures": unsigned, "retryInMs": lambda value: unsigned(value, 60_000),
+        }
+        for key, valid in optional.items():
+            if key in profile:
+                check(valid(profile[key]))
+                status[key] = profile[key]
+        return status
 
     def readings(self):
         data = self.request("gateway.snapshot")["data"]
@@ -266,6 +380,7 @@ class Terminal(UsbLink):
 def run(args):
     if args.device_id is not None or args.action in WRITE:
         check(matches(args.device_id, DEVICE), "Use --device-id s3-<12 lowercase hex digits> from status")
+    history = history_arguments(args) if args.action == "history" else None
     connection = open_port(args.port)
     try:
         board = Terminal(connection, args.device_id)
@@ -274,7 +389,14 @@ def run(args):
             return status
         if args.action == "read":
             return {"deviceId": board.device, "data": board.readings()}
+        if args.action == "history":
+            check(status.get("historyReady", True), "No history buffer available")
+            page = board.request("terminal.history", **history)["extensions"]["fcs.history"]
+            validate_history(page, history)
+            return {"deviceId": board.device, "history": page}
         arguments = {"deviceId": board.device}
+        if args.action == "archive":
+            arguments["configuration"] = archive_configuration(args, board, status)
         if args.action == "configure":
             arguments["configuration"] = configuration(args, status["gatewayId"])
         if args.action == "reset":
@@ -292,6 +414,17 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action", required=True)
     for action in ("status", "read", "mute", "chime"):
         sub.add_parser(action)
+    history = sub.add_parser("history", allow_abbrev=False, help="Read minute summaries from the board over USB")
+    history.add_argument("sensor", help="Local C3 alias, such as desk")
+    history.add_argument("--limit", type=int, default=PAGE_SIZE)
+    history.add_argument("--boot-id", help="bootId from the previous page")
+    history.add_argument("--before-ms", type=int, help="nextBeforeMs from the previous page")
+    archive = sub.add_parser("archive", allow_abbrev=False, help="Enable one local signal for direct HTTPS upload")
+    archive.add_argument("sensor", help="Local C3 alias, such as desk")
+    archive.add_argument("--grant", required=True, help="Private owner-issued fcs-archive/1 JSON file")
+    archive.add_argument("--time-host", required=True, help="NTP server independent of the parent")
+    archive.add_argument("--confirm-upload", required=True, action="store_true")
+    sub.add_parser("unarchive", allow_abbrev=False, help="Disable direct upload and discard its pending queue")
     sub.add_parser("reset", allow_abbrev=False).add_argument("--confirm-reset", action="store_true", required=True)
     configure = sub.add_parser("configure", allow_abbrev=False)
     configure.add_argument("profile")

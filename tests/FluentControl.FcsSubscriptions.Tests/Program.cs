@@ -113,4 +113,30 @@ try
         "healthy subscribers still receive updates after another source fails");
 }
 finally { isolatedLife.Cancel(); await isolatedRun; }
+var sourceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 150;
+var bootId = Guid.NewGuid().ToString("N");
+var stamped = new FcsSubscriptions((id, ct) => Task.FromResult(JsonSerializer.SerializeToElement(new {
+    protocol = "fcs-gateway/1", transport = "usb", maxAgeMilliseconds = 5000,
+    result = new { protocol = "fcs-node/2", deviceId = id, ok = true, data = new[] {
+        new { sensorId = "ambient", signalId = "illuminance", unit = "lx", valueType = "number", value = 12,
+            valid = true, fresh = true, status = "ready", sequence = 1, uptimeMs = 42,
+            extensions = new Dictionary<string, object> { ["fcs.observation"] =
+                new { bootId, sequence = 1, uptimeMs = 42, observedAtMs = sourceMs, clock = "synced" } } }
+    } } })));
+using var stampLife = new CancellationTokenSource();
+var stampRun = stamped.RunAsync(stampLife.Token);
+try
+{
+    var firstBoot = await Read(stamped, Args());
+    var reading = Sample(firstBoot);
+    Check(reading.GetProperty("observedAtMs").GetInt64() == sourceMs &&
+          reading.GetProperty("clock").GetString() == "synced" && reading.GetProperty("sourceBootId").GetString() == bootId &&
+          reading.GetProperty("sampleAgeMilliseconds").GetInt32() >= 150, "source time is preserved without extending freshness");
+    bootId = Guid.NewGuid().ToString("N");
+    stamped.Notify(key.deviceId);
+    var afterRestart = Sample(await Read(stamped, Args(firstBoot.GetProperty("cursor").GetString())));
+    Check(afterRestart.GetProperty("sourceBootId").GetString() == bootId,
+          "a reboot can reuse a sequence and uptime without reusing the previous observation");
+}
+finally { stampLife.Cancel(); await stampRun; }
 Console.WriteLine($"{passed} shared subscription checks passed.");

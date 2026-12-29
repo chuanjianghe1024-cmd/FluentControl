@@ -1,5 +1,10 @@
 # 更新记录
 
+## Unreleased — 离线历史 / Offline history
+
+- [离线历史与可选同步](docs/fcs-history.md)支持 C3 采样时间、Windows / Linux / NAS 本地记录，以及手机和 S3 分别授权直传。默认不上传，网站未部署。
+- [Offline history and optional sync](docs/fcs-history.md) adds C3 observation time, a local Windows, Linux or NAS journal and individual direct upload grants for phones and S3. Uploads are off by default. The site has not been deployed.
+
 ## Unreleased — 神牛 LE300Bi / Godox LE300Bi
 
 - [USB 蓝牙桥](docs/fcs-godox.md)支持 C3 与 S3-BOX-3。先扫描和预览光照联动，再选择是否配网、控制亮度和色温，或将回读值发布至本机 Gateway。待实机验收。
