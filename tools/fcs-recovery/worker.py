@@ -11,6 +11,8 @@ from pathlib import Path
 OFFSET = 0x3ff000
 SIZE = 4096
 BOARD = b'fcs-c3-bh1750-gpio4-3'
+C3_CHIP_ID = 5
+APP_OFFSET = 0x10000
 
 
 def validate_marker(data, mac):
@@ -24,8 +26,31 @@ def validate_marker(data, mac):
     return {'board': BOARD.decode(), 'mac': mac.hex(), 'identity': hashlib.sha256(data).hexdigest()}
 
 
+def validate_component(data, base, limit):
+    # ESP-IDF esp_image_header_t, followed by segment headers and data.
+    # This FCS profile uses full revision fields and the appended SHA-256.
+    if base + 24 > limit:
+        raise ValueError('Truncated image header')
+    chip, low, high = struct.unpack_from('<HxHH', data, base + 12)
+    count = data[base + 1]
+    if (data[base] != 0xe9 or chip != C3_CHIP_ID or data[base + 3] >> 4 != 2
+            or not 1 <= count <= 16 or data[base + 23] != 1 or not 0 < low <= high):
+        raise ValueError('Expected a 4 MB ESP32-C3 image with explicit chip revisions')
+    pos = base + 24
+    for _ in range(count):
+        if pos + 8 > limit:
+            raise ValueError('Truncated image segment')
+        size = struct.unpack_from('<I', data, pos + 4)[0]
+        pos += 8 + size
+    # One checksum byte after padding to the next 16-byte boundary.
+    end = (pos + 16) & ~15
+    if end + 32 > limit or hashlib.sha256(data[base:end]).digest() != data[end:end+32]:
+        raise ValueError('Truncated or corrupt component in recovery image')
+    return low, high
+
+
 def validate_image(data):
-    if not 65536 <= len(data) <= 0x200000 or data[0] != 0xe9:
+    if not APP_OFFSET + 24 <= len(data) <= 0x200000:
         raise ValueError('Invalid FCS image size/header')
     expected = [(1, 2, 0x9000, 0x6000, b'nvs'), (1, 1, 0xf000, 0x1000, b'phy_init'),
                 (0, 0, 0x10000, 0x1f0000, b'factory'),
@@ -38,6 +63,8 @@ def validate_image(data):
     # No extra partition may overlap the identity or filesystem.
     if data[0x80a0:0x80a2] not in (b'\xeb\xeb', b'\xff\xff'):
         raise ValueError('Unexpected extra partition')
+    return (validate_component(data, 0, 0x8000),
+            validate_component(data, APP_OFFSET, len(data)))
 
 
 def operate(esp, api, image=None, expected=None):
@@ -52,9 +79,15 @@ def operate(esp, api, image=None, expected=None):
     marker = api.read_flash(esp, OFFSET, SIZE, no_progress=True)
     identity = validate_marker(marker, mac)
     if image is not None:
-        validate_image(image)
+        supported = validate_image(image)
         if not expected or identity['identity'] != expected:
             raise ValueError('Device changed since verification. No erase performed.')
+        # esptool's own check in write_flash comes after our explicit erase
+        # and only considers the leading header of the merged image.
+        revision = esp.get_chip_revision()  # esptool: major * 100 + minor
+        if (esp.IMAGE_CHIP_ID != C3_CHIP_ID or type(revision) is not int
+                or not all(low <= revision <= high for low, high in supported)):
+            raise ValueError('Incompatible chip revision. No erase performed.')
         # esptool 5.1.0 write_flash can reopen the COM port and replay the
         # entire image after a serial error. The replacement connection would
         # not be identity-checked. connect_attempts only covers initial sync.

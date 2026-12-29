@@ -528,7 +528,7 @@ async function clearBoard(entry) {
     const {deviceId,port,result}=entry;
     if(!localPairing() || working || !reachable || pairing.get(deviceId)!==entry || !result.resetPin)return;
     if(prompt('仅限有权交接此设备的用户。核对 '+port+' 的实物，手动输入完整板号 '+deviceId)!==deviceId)return;
-    if(!confirm('永久清空 '+deviceId+' 的家庭 Wi-Fi、授权、模块、插件与板上数据？新版保留本板配对热点和密码。此操作不可撤销。'))return;
+    if(!confirm('永久清空 '+deviceId+' 的家庭 Wi-Fi、授权、用户模块、插件与板上数据？新版保留本板配对热点和密码，有出厂光照预设时会重建该预设。此操作不可撤销。'))return;
     working=true;controls();
     try {
         const {pairing:answer}=await rpc('usb.clear',{deviceId,port,arguments:{confirm:'ERASE '+deviceId,resetPin:result.resetPin}});

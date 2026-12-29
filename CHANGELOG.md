@@ -2,8 +2,8 @@
 
 ## Unreleased — C3 快速配对 / C3 quick pairing
 
-- Windows USB 恢复在擦除前检查并关闭底层写入重连。写入中断后须重新验板。
-- Windows recovery disables write retries before erasing. Recheck the board after an interrupted write.
+- Windows USB 恢复在擦除前核对引导程序和应用镜像的芯片修订、容量和摘要，关闭底层写入重连。写入中断后须重新验板。
+- Windows recovery checks both images and their chip revision limits and disables write retries before erasing. Recheck the board after an interrupted write.
 - Windows 本机管理页支持在清空或重装后通过 USB 重新认领空板。核对并输入完整板号后仅替换对应的旧机主文件，旧订阅不会继承。实机验证待完成。
 - On Windows, explicitly reclaim a wiped or reinstalled C3 over USB by entering its full ID. Only the matching previous owner file can be replaced. Old subscriptions do not transfer. Physical validation is pending.
 - 交接清空后，新板保留每板固定配对热点和密码，删除原家庭 Wi-Fi 和机主授权。另有每次归属专用的网关热点，默认关闭，仅机主可从本机 USB 管理页查看密码、启用或关闭。

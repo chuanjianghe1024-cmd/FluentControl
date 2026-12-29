@@ -12,8 +12,17 @@ def marker(mac=MAC):
     header = b'FCSID001' + mac + b'\x01\x00' + b'fcs-c3-bh1750-gpio4-3'.ljust(32,b'\0')
     return header + hashlib.sha256(header).digest() + b'\xff'*(4096-80)
 
-def image():
-    data = bytearray(b'\xff'*65536); data[0] = 0xe9
+def image(*, boot_chip=5, app_chip=5, boot_min=3, app_min=3, app_max=199):
+    data = bytearray(b'\xff' * (0x10000 + 80))
+    for base, chip, low, high in ((0, boot_chip, boot_min, 199), (0x10000, app_chip, app_min, app_max)):
+        # One 4-byte segment followed by padding, checksum and the IDF digest.
+        data[base:base+48] = bytes(48)
+        struct.pack_into('<BBBB', data, base, 0xe9, 1, 2, 0x2f)
+        struct.pack_into('<HBHH', data, base+12, chip, low, low, high)
+        data[base+23] = 1
+        struct.pack_into('<II', data, base+24, 0x40380000, 4)
+        data[base+47] = 0xef
+        data[base+48:base+80] = hashlib.sha256(data[base:base+48]).digest()
     entries = [(1,2,0x9000,0x6000,b'nvs'),(1,1,0xf000,0x1000,b'phy_init'),(0,0,0x10000,0x1f0000,b'factory'),(1,0x81,0x200000,0x1ff000,b'vfs'),(1,0x40,0x3ff000,4096,b'fcs_id')]
     for i, (t,st,o,s,n) in enumerate(entries):
         struct.pack_into('<HBBII16sI',data,0x8000+32*i,0x50aa,t,st,o,s,n,0)
@@ -21,6 +30,9 @@ def image():
 
 class Fake:
     CHIP_NAME='ESP32-C3'; secure_download_mode=False
+    IMAGE_CHIP_ID = 5
+    revision = 3
+    def get_chip_revision(self): return self.revision
     WRITE_FLASH_ATTEMPTS = 2  # esptool 5.1.0 reconnects and writes again by default.
     def __init__(self): self.data=marker(); self.calls=[]; self.mac=MAC; self.size='4MB'; self.fail=False
     def get_secure_boot_enabled(self): return False
@@ -56,6 +68,19 @@ class RecoveryTests(unittest.TestCase):
     def test_bad_partition_and_oversize_never_erase(self):
         f=Fake(); b=bytearray(image()); b[0x8080]=0; self.reject(f,data=b)
         self.reject(Fake(),data=image()+b'\0'*0x200000)
+    def test_bootloader_and_app_must_both_target_this_chip_before_erase(self):
+        for data in (image(boot_chip=0), image(app_chip=9), image(boot_min=4),
+                     image(app_min=4), image(app_max=2), image()[:0x10000],
+                     image()[:0x10000+23], image()[:-1]):
+            self.reject(Fake(), data=data)
+        for revision in (2, 200, None):
+            f=Fake(); f.revision=revision; self.reject(f)
+        f=Fake(); f.IMAGE_CHIP_ID=9; self.reject(f)
+    def test_truncated_segments_or_corrupt_images_never_erase(self):
+        for base in (0, 0x10000):
+            for field in (0, 1, 3, 23, 28, 32, 79):
+                b=bytearray(image()); b[base+field] ^= 0xff
+                self.reject(Fake(), data=b)
     def test_probe_has_no_writes_and_recovery_preserves_marker(self):
         f=Fake(); before=f.data; result=w.operate(f,f); self.assertEqual(f.calls,[])
         self.assertEqual(f.WRITE_FLASH_ATTEMPTS, 2)
