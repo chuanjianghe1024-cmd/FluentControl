@@ -43,9 +43,6 @@ foreach ($target in $targets) {
     if ($LASTEXITCODE -ne 0) { throw "Signing or timestamping failed: $target" }
     & $SignToolPath verify /pa /all /tw $target
     if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed: $target" }
-    $signature = Get-AuthenticodeSignature -LiteralPath $target
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $CertificateThumbprint -or -not $signature.TimeStamperCertificate) {
-        throw "A valid signature from the selected publisher with a timestamp is required: $target"
-    }
-    Write-Host "Verified signed artifact: $([IO.Path]::GetFileName($target)) / $($signature.SignerCertificate.Subject)"
+    $signature = & "$PSScriptRoot/Get-ArtifactSignature.ps1" -Path $target -CertificateThumbprint $CertificateThumbprint
+    Write-Host "Verified signed artifact: $($signature.file) / $($signature.publisher)"
 }
