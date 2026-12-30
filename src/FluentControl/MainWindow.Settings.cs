@@ -145,6 +145,11 @@ public sealed partial class MainWindow
         section.Children.Add(SettingsRow(T("显示屏幕", "Target display"), "", target));
         Section("about", T("关于与更新", "About & updates"));
         BuildUpdateSettings(section);
+        section.Children.Add(new HyperlinkButton
+        {
+            Content = T("Windows 客户端隐私说明", "Windows app privacy notice"),
+            NavigateUri = new Uri("https://fctrl.app/privacy/windows")
+        });
         var exit = new Button { Content = T("退出聚合控制", "Exit Fluent Control") }; exit.Click += (_, _) => ShellCommand(6); section.Children.Add(exit);
         settingsNavigation.SelectionChanged += (_, args) =>
         {
