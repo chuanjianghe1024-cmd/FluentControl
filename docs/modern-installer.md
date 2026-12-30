@@ -23,7 +23,7 @@
 
 ## 构建与验证
 
-按[开发手册](development.md)生成 publish 与 MSI 后运行 `./scripts/Build-Setup.ps1 -Version $releaseVersion`。脚本检查 WiX/API 同版本、MSI 版本、Framework 配置和体积预算及签名要求；清理独立前端 publish，逐文件生成 payload，使用 Burn high 压缩，打包后复核原 MSI 未改变。`frontend-payload.json` 列出前端文件及大小，`size-report.json` 记录 MSI、前端和 EXE 体积及额外开销。签名时先签前端 EXE，再分离并签 Burn 缓存引擎、重新附加 payload，最后签整个 EXE。`-RequireSigned` 同时要求原 MSI 已签名，不允许无签名回退。当前未配置证书，真实签名流程尚未执行。
+按[开发手册](development.md)生成 publish 与 MSI 后运行 `./scripts/Build-Setup.ps1 -Version $releaseVersion`。脚本检查 WiX/API 同版本、MSI 版本、Framework 配置、体积预算及签名要求，清理独立前端 publish，逐文件生成 payload，使用 Burn high 压缩，打包后复核原 MSI 未改变。`frontend-payload.json` 列出前端文件及大小，`size-report.json` 记录 MSI、前端和 EXE 体积及额外开销。按[签名指南](code-signing.md)指定证书时，MSI 必须具有同一证书的有效嵌入签名和时间戳。先签前端 EXE，再分离并签 Burn 缓存引擎、重新附加 payload，最后签整个 EXE。普通 CI 尚未接入签名证书。
 
 在可丢弃 Windows 环境先运行 `Test-Msi.ps1`，再运行 `Test-Setup.ps1`。后者操作真实 EXE，验证系统 Framework CLR 加载、目录选择/取消、安装取消、中文路径、自启动、主题/语言切换、完成后显式启动、修复保留自启动退出、正式 MSI 迁移、Bundle 升级、全部 payload 哈希、文件占用取消回滚、阻止降级及卸载保留配置。旧 Bundle 从固定提交 `3c4fd557c308e1a2c4394090ba09a51c77e76077` 重建，用于验证 .NET 8 前端升级到 Framework 前端及旧缓存卸载。日志和截图在 `artifacts/setup-logs/`。
 

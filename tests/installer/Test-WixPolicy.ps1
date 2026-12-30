@@ -50,3 +50,5 @@ try {
     Write-Host 'PASS: WiX policy and CLI/API alignment stop invalid combinations before tool execution; 7.0.0 and 7.0.1 reach payload/signing validation.'
 }
 finally { Remove-Item $fixture -Recurse -Force }
+
+& "$PSScriptRoot/Test-InstallerSigning.ps1"

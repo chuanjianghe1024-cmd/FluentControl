@@ -18,12 +18,18 @@ try {
     if ($project.Project.PropertyGroup.TargetFramework -ne 'net48') { throw 'Setup must use the Windows-provided .NET Framework 4.8.' }
     $apiVersion = ($project.Project.ItemGroup.PackageReference | Where-Object Include -eq 'WixToolset.BootstrapperApplicationApi').Version
     if ($apiVersion -ne $wixVersion) { throw 'The bootstrapper API and WiX tool must use the same version.' }
-    if ($RequireSigned -and -not $CertificateThumbprint) { throw 'A signed release requires -CertificateThumbprint and -TimestampUrl.' }
+    if (($RequireSigned -or $TimestampUrl -or $MachineStore -or $SignToolPath -or $PSBoundParameters.ContainsKey('CertificateThumbprint')) -and -not $CertificateThumbprint) {
+        throw 'A signed release requires -CertificateThumbprint and -TimestampUrl.'
+    }
     if ($CertificateThumbprint -and -not $TimestampUrl) { throw 'Provide a RFC 3161 -TimestampUrl.' }
     $signing = @{ CertificateThumbprint = $CertificateThumbprint; TimestampUrl = $TimestampUrl; MachineStore = $MachineStore; SignToolPath = $SignToolPath }
     if (-not $MsiPath) { $MsiPath = "artifacts/installer/FluentControl-$Version-x64.msi" }
-    $msi = (Resolve-Path $MsiPath).Path
+    $msi = (Resolve-Path -LiteralPath $MsiPath).Path
+    if ([IO.Path]::GetExtension($msi) -ne '.msi') { throw 'Setup requires an MSI file.' }
     # Do not wrap a different version or silently mix signed/unsigned inputs.
+    # A thumbprint opts into signing even when -RequireSigned wasn't passed.
+    $msiHash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+    $msiSignature = & "$PSScriptRoot/Get-ArtifactSignature.ps1" -Path $msi -CertificateThumbprint $CertificateThumbprint
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $database = $installer.OpenDatabase($msi, 0)
     $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion''')
@@ -32,8 +38,6 @@ try {
     [void]$view.Close()
     foreach ($com in @($record, $view, $database, $installer)) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($com) }
     if ($msiVersion -ne $Version) { throw 'Setup and MSI versions differ.' }
-    if ($RequireSigned -and (Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'The embedded MSI must already be signed.' }
-    $msiHash = (Get-FileHash $msi -Algorithm SHA256).Hash
     $work = Join-Path $root "artifacts/obj/setup-$Version"
     $publish = Join-Path $work 'publish'
     if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
@@ -56,16 +60,17 @@ try {
     if ($forbidden) { throw "Setup unexpectedly bundles a runtime: $($forbidden.Name -join ', ')" }
     [xml]$runtimeConfig = Get-Content "$publish/FluentControl.Setup.exe.config"
     if ($runtimeConfig.configuration.startup.supportedRuntime.sku -ne '.NETFramework,Version=v4.8') { throw 'Setup runtime configuration is not .NET Framework 4.8.' }
+    $frontend = Join-Path $publish 'FluentControl.Setup.exe'
+    if ($CertificateThumbprint) { & "$PSScriptRoot/Sign-Artifacts.ps1" -Path $frontend @signing }
     $frontendFiles = @(Get-ChildItem $publish -File -Recurse | Where-Object Extension -ne '.pdb')
     $frontendBytes = ($frontendFiles | Measure-Object Length -Sum).Sum
     if ($frontendBytes -gt 20MB) { throw "Setup frontend exceeds the 20 MiB uncompressed budget: $frontendBytes bytes." }
-    if ($CertificateThumbprint) { & "$PSScriptRoot/Sign-Artifacts.ps1" -Path "$publish/FluentControl.Setup.exe" @signing }
     $ns = 'http://wixtoolset.org/schemas/v4/wxs'
     $doc = [Xml.XmlDocument]::new()
     $wix = $doc.CreateElement('Wix', $ns); [void]$doc.AppendChild($wix)
     $fragment = $doc.CreateElement('Fragment', $ns); [void]$wix.AppendChild($fragment)
     $group = $doc.CreateElement('PayloadGroup', $ns); $group.SetAttribute('Id', 'SetupPayload'); [void]$fragment.AppendChild($group)
-    $files = @(Get-ChildItem $publish -File -Recurse | Where-Object { $_.Extension -ne '.pdb' -and $_.FullName -ne "$publish\FluentControl.Setup.exe" } | Sort-Object FullName)
+    $files = @($frontendFiles | Where-Object FullName -ne $frontend | Sort-Object FullName)
     foreach ($file in $files) {
         $node = $doc.CreateElement('Payload', $ns)
         $node.SetAttribute('SourceFile', $file.FullName)
@@ -76,6 +81,8 @@ try {
     $setup = Join-Path $output "FluentControl-$Version-x64-Setup.exe"
     dotnet tool run wix build installer/Bundle.wxs $payload -arch x64 -d "ProductVersion=$Version" -d "SetupDir=$publish" -d "MsiPath=$msi" -defaultcompressionlevel high -pdbtype none -intermediatefolder "$work/wix" -o $setup
     if ($LASTEXITCODE -ne 0) { throw 'Offline bundle compilation failed.' }
+    if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $msiHash) { throw 'Bundling changed the MSI.' }
+    $targets = @($frontend)
     if ($CertificateThumbprint) {
         # Burn caches its detached engine for maintenance. Sign both the engine
         # and the final attached bundle, not just the outer download file.
@@ -84,19 +91,21 @@ try {
         dotnet tool run wix burn detach $setup -engine $engine
         if ($LASTEXITCODE -ne 0) { throw 'Burn engine detach failed.' }
         & "$PSScriptRoot/Sign-Artifacts.ps1" -Path $engine @signing
+        $targets += $engine
         dotnet tool run wix burn reattach $setup -engine $engine -o $reattached
         if ($LASTEXITCODE -ne 0) { throw 'Signed Burn engine reattachment failed.' }
         Move-Item $reattached $setup -Force
         & "$PSScriptRoot/Sign-Artifacts.ps1" -Path $setup @signing
     }
-    if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne $msiHash) { throw 'Bundling changed the MSI.' }
+    $signatures = @($msiSignature) + @(& "$PSScriptRoot/Get-ArtifactSignature.ps1" -Path ($targets + $setup) -CertificateThumbprint $CertificateThumbprint)
+    $signatures | ConvertTo-Json | Set-Content (Join-Path $work 'signatures.json') -Encoding utf8
     $msiBytes = (Get-Item $msi).Length
     $setupBytes = (Get-Item $setup).Length
     $overheadBytes = $setupBytes - $msiBytes
     if ($overheadBytes -gt 12MB) { throw "Setup overhead exceeds the 12 MiB budget: $overheadBytes bytes." }
     $frontendFiles | Sort-Object Length -Descending | Select-Object @{Name='path';Expression={[IO.Path]::GetRelativePath($publish, $_.FullName)}}, Length |
         ConvertTo-Json | Set-Content "$work/frontend-payload.json" -Encoding utf8
-    $report = [ordered]@{ version = $Version; setup = [IO.Path]::GetFileName($setup); bytes = (Get-Item $setup).Length; sha256 = (Get-FileHash $setup -Algorithm SHA256).Hash; embeddedMsiSha256 = $msiHash; msiBytes = $msiBytes; overheadBytes = $overheadBytes; frontendBytes = $frontendBytes; frontendRuntime = 'net48 (Windows)'; compression = 'high'; signature = [string](Get-AuthenticodeSignature $setup).Status }
+    $report = [ordered]@{ version = $Version; setup = [IO.Path]::GetFileName($setup); bytes = (Get-Item $setup).Length; sha256 = (Get-FileHash $setup -Algorithm SHA256).Hash; embeddedMsiSha256 = $msiHash; msiBytes = $msiBytes; overheadBytes = $overheadBytes; frontendBytes = $frontendBytes; frontendRuntime = 'net48 (Windows)'; compression = 'high'; signature = $signatures[-1].status }
     $report | ConvertTo-Json | Set-Content "$work/size-report.json" -Encoding utf8
     "$($report.sha256.ToLowerInvariant())  $($report.setup)" | Set-Content "$setup.sha256" -Encoding utf8NoBOM
     Write-Host ('SETUP_RESULT ' + ($report | ConvertTo-Json -Compress))
