@@ -15,6 +15,8 @@
 
 正式安装包目前未做代码签名，Windows 可能显示“发布者未知”。请从项目 Release 下载，可对照附件 `SHA256SUMS.txt` 核验文件；校验值不是发布者签名。
 
+**Microsoft Store 版尚未上架。** 商店版计划通过 Microsoft Store 更新，在 Windows“设置 → 应用 → 启动”管理登录时启动。请勿安装标有 `DO-NOT-UPLOAD` 的布局测试包。
+
 ### 第一次调节
 
 1. 在外接显示器的实体菜单中确认 **DDC/CI** 已开启；没有该选项时查看型号手册。先用正常的视频连接测试。
@@ -48,6 +50,8 @@ Stable v0.3.135 recommends `FluentControl-<version>-x64-Setup.exe`: a Fluent off
 5. Save the result as a [global profile or monitor preset](Profiles-and-Presets.md). Startup does not automatically apply the last profile.
 
 The installer is currently unsigned. Use the official Release and optionally verify `SHA256SUMS.txt`; checksums do not constitute a publisher signature.
+
+**The Microsoft Store edition is not yet available.** It will use Microsoft Store for updates and Windows Settings → Apps → Startup for launch at sign-in. Do not install layout tests marked `DO-NOT-UPLOAD`.
 
 ### App theme (released in v0.3.135)
 

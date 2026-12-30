@@ -24,6 +24,7 @@ public partial class App : Application
         try
         {
             var name = Environment.GetCommandLineArgs().Contains("--ui-test") ? @"Local\FluentControl.UiTest" : @"Local\FluentControl";
+            Services.PackageActivation.Initialize();
             instance = new Mutex(true, name, out var firstInstance);
             if (!firstInstance) { if (Services.DeviceLinkActivation.Argument() is { } link) { try { await Services.DeviceLinkActivation.SendAsync(link); } catch { } } Services.ShellIntegration.SignalExisting(); instance.Dispose(); instance = null; Exit(); return; }
             StartupLog.Write("Creating main window");

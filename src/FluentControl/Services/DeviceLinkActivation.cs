@@ -5,7 +5,7 @@ namespace FluentControl.Services;
 internal static class DeviceLinkActivation
 {
     private static string SessionPipe => "FluentControl.DeviceLink." + System.Diagnostics.Process.GetCurrentProcess().SessionId + "." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserName)))[..16];
-    internal static string? Argument() => Environment.GetCommandLineArgs().FirstOrDefault(x => DeviceSignals.LinkIdentity(x) is not null);
+    internal static string? Argument() => PackageActivation.Subscription;
     internal static async Task SendAsync(string link)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));

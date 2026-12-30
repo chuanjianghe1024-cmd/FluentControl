@@ -1,5 +1,10 @@
 # 更新记录
 
+## Unreleased — Microsoft Store
+
+- 新增 x64 MSIX 打包和解包校验。商店构建由 Windows 管理启动项，通过 Microsoft Store 检查更新。尚未上架，官网安装包的签名状态不变。
+- Added x64 MSIX packaging and round-trip verification. Store builds use Windows Startup Apps and Microsoft Store updates. Store availability is pending. Signing of direct downloads is unchanged.
+
 ## Unreleased — C3 快速配对 / C3 quick pairing
 
 - Windows USB 恢复在擦除前核对引导程序和应用镜像的芯片修订、容量和摘要，关闭底层写入重连。写入中断后须重新验板。

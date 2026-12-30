@@ -44,8 +44,32 @@ if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
 
 运行 `./tests/installer/Test-WixPolicy.ps1` 会一并执行 `Test-InstallerSigning.ps1`。离线测试使用临时文件、模拟签名结果和模拟打包命令，覆盖签名参数缺失、签名范围、签后摘要、错误发布者及缺失时间戳。普通 CI 未接入真实签名身份。正式发布前还需在独立 Windows 环境验证实际证书链、时间戳、安装和升级。只发布同一成功主干构建中通过测试的原始产物，已有发布附件保持不变。
 
+## Microsoft Store 渠道
+
+商店版使用 x64 MSIX。通过商店审核后由微软为分发包签名。商店身份不能用于签署官网上的 EXE 或 MSI。商店程序通过“设置”打开 Microsoft Store 更新页，并由 Windows“启动应用”管理托盘启动，不写入独立版快捷方式。两种渠道共用订阅链接的格式检查。
+
+在干净目录中按上面的步骤准备恢复工具和自包含发布目录。准备好 Windows SDK 的 MakeAppx 后，使用 PowerShell 7.2 或以上验证布局。
+
+```powershell
+./scripts/Build-StorePackage.ps1 -LayoutTest -PublishDirectory publish
+```
+
+该命令使用临时标识，生成带有 `DO-NOT-UPLOAD` 标记的未签名试包。工具检查输入、生成图标和清单，运行 MakeAppx 的语义检查，再逐个核对解包文件的 SHA-256。输出目录为 `artifacts/msix-*`，检查结果见其中的 `verified.json`。试包不能用于提交或公开下载。
+
+可用 `./tests/installer/Test-StorePackage.ps1 -PublishDirectory publish -Report $report` 复查试包。将 `$report` 设为本次生成的 `verified.json` 路径。测试覆盖标识和版本输入错误、归档完整性、协议、启动任务与语言清单，不会运行安装程序。
+
+保留产品名后，从合作伙伴中心复制应用的三个标识字段到对应变量，再用已验证的主干发布目录构建商店提交候选包。不要把登录邮箱当作发布者名称。默认包版本为 `1.3.N.0`，N 取自主程序文件版本的第三段。首次提交和更新都需检查版本顺序和应用标识。
+
+```powershell
+./scripts/Build-StorePackage.ps1 -PublishDirectory publish -Name $packageName -Publisher $publisher -PublisherDisplayName $publisherDisplayName
+```
+
+打包成功只表示文件布局通过检查。上架前还要在独立 Windows 环境验证安装、启动与退出、托盘、协议唤起、屏幕控制、网关与 USB 恢复，以及升级和两种渠道的配置迁移。启动项默认关闭。审核资料需说明桌面程序使用 `runFullTrust` 的原因。脚本不会注册账号、签名或向商店提交文件。
+
 ## 微软说明
 
 - [SignTool 参数、时间戳和签名验证](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
+- [商店 MSIX 和官网直装签名](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+- [桌面程序清单与打包](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion)
 - [Smart App Control 代码签名要求](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-signing-for-smart-app-control)
 - [SmartScreen 检查应用与下载信誉](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)

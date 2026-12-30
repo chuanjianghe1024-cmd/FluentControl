@@ -75,13 +75,20 @@ public sealed partial class MainWindow
         };
         section.Children.Add(SettingsRow(T("应用主题", "App theme"), T("立即切换并记住选择；桌面面板文字颜色单独设置", "Applies immediately and remembers your choice; desktop panel text is configured separately"), theme));
         Toggle(T("关闭窗口后留在托盘", "Keep running in the tray"), T("从托盘菜单可彻底退出", "Use the tray menu to exit completely"), state.Settings.CloseToTray, value => { state.Settings.CloseToTray = value; SaveState(); });
-        bool startup;
-        try { startup = !uiTest && StartupService.IsEnabled(); } catch { startup = false; }
-        Toggle(T("开机自启动", "Launch at sign-in"), T("使用当前用户的启动文件夹，登录后在托盘运行；移动程序后请重新启用", "Uses your Startup folder and starts in the tray. Re-enable after moving the app."), startup, value =>
+        if (PackageActivation.HasIdentity)
         {
-            try { if (!uiTest) StartupService.SetEnabled(value); }
-            catch (Exception ex) { ShowStatus(ex.Message, InfoBarSeverity.Error); BuildSettings(); }
-        });
+            section.Children.Add(Empty(T("请在 Windows 启动应用设置中管理登录时自动启动。", "Manage launch at sign-in in Windows Startup Apps.")));
+        }
+        else
+        {
+            bool startup;
+            try { startup = !uiTest && StartupService.IsEnabled(); } catch { startup = false; }
+            Toggle(T("开机自启动", "Launch at sign-in"), T("使用当前用户的启动文件夹，登录后在托盘运行；移动程序后请重新启用", "Uses your Startup folder and starts in the tray. Re-enable after moving the app."), startup, value =>
+            {
+                try { if (!uiTest) StartupService.SetEnabled(value); }
+                catch (Exception ex) { ShowStatus(ex.Message, InfoBarSeverity.Error); BuildSettings(); }
+            });
+        }
         var startupSettings = new HyperlinkButton { Content = T("Windows 启动应用设置", "Windows Startup Apps"), Tag = "ms-settings:startupapps" };
         startupSettings.Click += OpenSettings_Click; section.Children.Add(startupSettings);
         Section("displays", T("显示器", "Displays"));

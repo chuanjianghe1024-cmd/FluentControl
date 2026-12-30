@@ -100,13 +100,13 @@ public sealed partial class MainWindow
     private bool launchFinished;
     internal bool TryStartInBackground()
     {
-        if (!Environment.GetCommandLineArgs().Contains("--background") || shell?.TrayAvailable != true) return false;
+        if (!PackageActivation.Background || shell?.TrayAvailable != true) return false;
         launchFinished = true; _ = RefreshAsync(); return true;
     }
     internal void FinishLaunch()
     {
         if (launchFinished) return; launchFinished = true;
-        if (Environment.GetCommandLineArgs().Contains("--background") && shell?.TrayAvailable == true) AppWindow.Hide();
+        if (PackageActivation.Background && shell?.TrayAvailable == true) AppWindow.Hide();
     }
     private async void ShellCommand(int id)
     {

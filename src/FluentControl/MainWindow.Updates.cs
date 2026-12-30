@@ -25,6 +25,16 @@ public sealed partial class MainWindow
     private void BuildUpdateSettings(StackPanel section)
     {
         section.Children.Add(new TextBlock { Text = "FluentControl · " + ReleaseUpdates.CurrentVersion.ToString(3), FontSize = 24, TextWrapping = TextWrapping.Wrap });
+        if (PackageActivation.HasIdentity)
+        {
+            section.Children.Add(new HyperlinkButton
+            {
+                Content = T("在 Microsoft Store 中检查更新", "Check for updates in Microsoft Store"),
+                NavigateUri = new Uri("ms-windows-store://downloadsandupdates")
+            });
+            section.Children.Add(new HyperlinkButton { Content = T("GitHub 项目与反馈", "GitHub project & feedback"), NavigateUri = new Uri(ReleaseUpdates.Repository) });
+            return;
+        }
         section.Children.Add(Empty(T("手动检查 GitHub 最新正式版，下载后由你选择安装。", "Check GitHub for the latest stable release, then choose when to install.")));
         checkUpdateButton = new Button { Content = T("检查更新", "Check for updates") };
         downloadUpdateButton = new Button { Content = T("下载更新", "Download update") };
