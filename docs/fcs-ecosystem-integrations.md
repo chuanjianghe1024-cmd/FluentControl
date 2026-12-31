@@ -42,7 +42,7 @@ MIoT 属性使用产品对应的服务/属性实例标识（siid/piid）及格�
 
 ### 当前实现与后续边界
 
-本次开发版已实现 C3 可信 MicroPython 插件/USB 安装/回滚/安全模式、阈值规则，以及 Windows/Linux 共用的受限 Python 脚本、WoL 和显式 HTTPS 动作。格式、限制、创建/验证/干运行步骤以 [插件与脚本首版](fcs-plugin-contract.md) 为准。HA 首版采用上述 REST 示例；MQTT Discovery、原生米家认证、Matter Bridge、云账户和离线遥测补传仍未实现。
+本次开发版支持 C3 可信 MicroPython 插件、USB 安装与回滚、安全模式、阈值规则，以及 Windows/Linux 共用的受限 Python 脚本、WoL 和显式 HTTPS 动作。先看[接入案例](fcs-integration.md)，再查[插件与脚本的限制](fcs-plugin-contract.md)。HA 示例使用 REST 读取，未提供 MQTT Discovery、原生米家认证或 Matter Bridge。可选的[网站配对](fcs-cloud-link.md)和[历史同步](fcs-history.md)需另行配置，不随 HA 接入自动启用。
 
 ## English
 

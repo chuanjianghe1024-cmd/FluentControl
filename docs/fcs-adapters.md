@@ -1,5 +1,9 @@
 # Gateway 有线与 ROS 2 适配器 / Wired and ROS 2 adapters
 
+第一次写适配器可按[从照度读数到通知](fcs-plugin-cookbook.md)在本机输入样本、读取订阅并预演动作。若设备也需要接收操作，先看[接入方式对照表](fcs-integration.md)。
+
+自制设备需要接收操作时，可使用[通用网络节点](fcs-network-nodes.md)。这里的有线和 ROS 2 适配器保留原有只读权限。For devices that accept actions, see [network nodes](fcs-network-nodes.md#english-quick-start). Wired and ROS 2 adapters retain their read-only grants.
+
 [神牛 LE300Bi USB 蓝牙桥 / Godox BLE bridge](fcs-godox.md) 使用带 light.godox 的 C3 或 S3-BOX-3 开发固件。灯光控制限本机 USB，回读信号可按下文的 custom 授权接入。/ Control stays on the local host. Readback uses a custom grant.
 
 开发预览，尚未进入正式 FC/FCSD 发行包。入口仍是 **FCS Gateway → 设备 → 传感器 → 信号**；FC 只勾选可订阅设备。现有自动亮度只消费 `illuminance / number / lx`，不把电压等任意数值当成光照。C3 固件、USB 恢复与 `fcs-node/2` 物理硬件声明不变。

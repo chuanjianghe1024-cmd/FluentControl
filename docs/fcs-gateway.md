@@ -1,8 +1,14 @@
 # FCS Gateway 开发预览 / FCS Gateway preview
 
+自制设备、驱动和插件从[接入指南与可运行示例](fcs-integration.md)开始。已有 FCS 板子的用户按下方步骤认领。
+
+For custom devices and plugins, start with the [integration labs](fcs-integration.md#english-quick-start). For an existing FCS board, follow the pairing steps below.
+
 **配套新板通电后可无线认领，在本机 Gateway 导入授权，回到 FC 勾选订阅。** 设备出现在列表中只代表已发现。电脑、NAS 或手机接入同一个 Wi-Fi 也要单独获得授权。请先看[认领、增加读者与二手交接](fcs-ownership.md)。以下步骤需要配套的开发版固件和 Gateway，实机验收尚未完成。
 
 **Claim a provisioned C3 wirelessly, import its grant in Gateway and select a subscription in FC.** Discovery alone gives no access. Each computer, NAS or phone needs its own grant, even on the same Wi-Fi network. Start with [ownership and transfer](fcs-ownership.md). These instructions require matching preview builds and await physical testing.
+
+**接入其他设备 / Other devices** — 自制设备或驱动可以通过[通用网络节点接口](fcs-network-nodes.md)上报读数、接收操作，各自独立授权。Devices and drivers can publish readings and accept explicitly granted actions over a single TLS connection.
 
 ## 首次接入
 

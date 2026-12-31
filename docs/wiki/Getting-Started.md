@@ -113,6 +113,16 @@ Preview builds support USB module installation and diagnostics in Windows Gatewa
 
 The FC preview defaults to its bundled local Gateway. An optional Linux/Docker Gateway can collect continuously on a compatible NAS or Raspberry Pi. This is development work pending release and physical acceptance; see the deployment guide above.
 
+### 通用网络节点 / Network nodes
+
+开发自己的设备或插件时，先看[接入指南与三个本地实验](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-integration.md)。可以用模拟灯测试读取和操作，也可以跟着[网关脚本教程](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-plugin-cookbook.md)或 [C3 动作插件教程](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-c3-plugin-guide.md)练习。
+
+For devices and plugins, start with the [three hardware-free labs](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-integration.md#english-quick-start). Try the simulated lamp, publish data to a Gateway script or record an event on a C3.
+
+在预览版网关启用[网络节点接入](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-network-nodes.md)后，选择设备 → **信号与操作**。可查看最新读数，或确认发送设备支持且网关允许的操作。没有收到确认时先查看设备状态，再决定是否重试。
+
+After enabling [network nodes](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-network-nodes.md#english-quick-start) in a preview build, select a device and open **信号与操作** to view its readings and confirm permitted actions. If there is no acknowledgement, check the physical device before retrying.
+
 ### 网关管理页 / Gateway manager
 
 开发版中，“打开 FCS 设备管理”会打开当前选中的本机或远程网关。Windows/Linux 共用设备目录和详情；Linux 使用独立的 `manager.token` 登录，可扫描或手动登记局域网设备。FC/HA 的 `gateway.token` 保持只读。Linux 仍不支持 USB 配网、设备插件安装和重装；这些操作使用 Windows 网关。详见[管理与部署](https://github.com/chuanjianghe1024-cmd/FluentControl/blob/main/docs/fcs-gateway-host.md)。

@@ -20,10 +20,11 @@ let scripts = null;
 const pairing = new Map();
 const statusText = {online:'在线', offline:'待读数 / 离线', unknown:'状态未知'};
 const protectedC3 = d => /^c3-bh1750-[a-f0-9]{12}$/.test(d?.deviceId);
+const isNetwork = d => d?.transport==='adapter' && d.adapterKind==='network' && d.deviceId.startsWith('ext-net-');
 const usbAvailable = d => Boolean(host?.capabilities.usbManagement && d?.usbPort && d.transport !== 'adapter' && d.adapterKind !== 'gateway' &&
     (!host.capabilities.usbPairing || !protectedC3(d) || pairing.get(d.deviceId)?.result?.state==='owner'));
 function controls() {
-    for (const id of ['scan','refresh','scripts','add-node','disconnect','edit-label','load-sensors','read-health','load-scripts'])
+    for (const id of ['scan','refresh','scripts','add-node','disconnect','edit-label','load-sensors','open-network','read-health','load-scripts'])
         $(id).disabled = !host || working || (!reachable && !['refresh','disconnect'].includes(id));
     $('recover').disabled = !host?.capabilities.recovery || !reachable || working;
     $('remove-node').disabled = !host?.capabilities.nodeConfiguration || !reachable || working || !selected || selected.transport==='adapter';
@@ -81,8 +82,8 @@ async function request(path, body, signal) {
     return j;
 }
 const rpc = (operation, extra={}, signal) => request('/rpc', JSON.stringify({operation,...extra}), signal);
-async function deviceRequest(d, command, args={}) {
-    const r = await rpc('node.request',{deviceId:d.deviceId,port:d.usbPort||'AUTO',command,arguments:args});
+async function deviceRequest(d, command, args={}, signal) {
+    const r = await rpc('node.request',{deviceId:d.deviceId,port:d.usbPort||'AUTO',command,arguments:args},signal);
     if (!r.result?.ok || r.result.deviceId!==d.deviceId) throw Error(r.result?.error?.code||'设备未响应或身份不匹配');
     return r.result;
 }
@@ -124,6 +125,7 @@ function status(d) {
     return reachable && (d.status==='online' || d.status==='offline') ? d.status : 'unknown';
 }
 function routes(d) {
+    if (isNetwork(d)) return '网络节点';
     return [d.usbPort && 'USB · '+d.usbPort, d.ip && 'Wi-Fi / LAN · '+d.ip,
         d.transport==='adapter' && '适配器 · '+d.adapterKind].filter(Boolean).join(' / ') || '暂无连接信息';
 }
@@ -135,7 +137,7 @@ function deviceResources(d, parent) {
         const sensor = resource('sensor',[d.deviceId,s.id],s.model||s.id,s,state);
         for (const signal of s.signals || []) {
             sensor.children.push(resource('signal',[d.deviceId,s.id,signal.id],
-                [signal.id,signal.unit].filter(Boolean).join(' · '),signal,state));
+                [isNetwork(d) && signal.label || signal.id,signal.unit].filter(Boolean).join(' · '),signal,state));
         }
         item.children.push(sensor);
     }
@@ -249,7 +251,7 @@ function treeBranch(item,parents,query,showAll) {
     if (item.state) pick.append(el('span','◉ ','dot '+item.state));
     pick.append(document.createTextNode(item.title));
     const caption={location:'位置',service:'服务',script:'脚本',sensor:'传感器',signal:'信号',gateway:'网关',mount:'挂载网关',
-        device:item.source?'已共享':item.record.adapterKind||'设备'}[item.kind];
+        device:item.source?'已共享':isNetwork(item.record)?'网络节点':item.record.adapterKind||'设备'}[item.kind];
     const sub=el('small',[caption,item.state && statusText[item.state]].filter(Boolean).join(' · '));
     sub.setAttribute('aria-hidden','true');
     pick.title=sub.textContent;
@@ -404,6 +406,7 @@ function devicePanel(item) {
     const d=item.record, inv=inventories.get(d.deviceId);
     text('summary',item.state==='unknown'?'上级连接不可用，暂时无法确认此设备状态。':
         item.source?'此处展示共享的只读信号。维护和授权由来源网关负责。':
+        isNetwork(d)?'打开「信号与操作」查看节点上报的数据。可执行的操作取决于节点声明和网关授权。':
         d.transport==='adapter'?'外部虚拟设备，仅提供已授权信号。':
         '可按需读取传感器与节点能力。点击目录中的“管理设备”查看本机可用的操作。');
     const meta=[['设备 ID',d.deviceId],['位置',d.location||'未分组'],['接入方式',routes(d)]];
@@ -435,6 +438,7 @@ function renderPanel() {
     $('edit-label').hidden=!showLabel;
     $('edit-control').hidden=!gateway || !reachable || !snapshot.mountControl?.parents?.length;
     $('load-sensors').hidden=!device || (!!item.source && item.state!=='online');
+    $('open-network').hidden=!device || !!item.source || !isNetwork(r);
     $('read-health').hidden=!device || !!item.source || !inventories.get(r.deviceId)?.hasHealth;
     $('load-scripts').hidden=!host.capabilities.scriptsList || (!gateway && item.kind!=='service');
     $('info').replaceChildren();
@@ -812,10 +816,202 @@ button('load-scripts',async()=>{
     render();
 });
 
+// The network device supplies its own signal and action catalogue. Opening or
+// refreshing the panel only reads data. Only the confirmed action can write.
+const networkPanel=$('network-panel');
+let networkDevice=null, networkCatalog=null;
+function networkResult(message,warning=false) {
+    $('network-result').className=warning?'warn':'';
+    text('network-result',message);
+}
+function resetNetwork() {
+    resetNetworkControls();
+    networkResult('');
+    $('network-readings').replaceChildren();
+    text('network-note','');
+}
+networkPanel.onclose=()=>{
+    networkDevice=null;
+    resetNetwork();
+    text('network-id','');
+    if (host) render();
+};
+$('network-close').onclick=()=>{if(!working) networkPanel.close();};
+networkPanel.oncancel=e=>{if(working)e.preventDefault();};
+$('open-network').onclick=()=>openDevice(resources.get(focusKey));
+
+async function networkTask(action) {
+    const d=networkDevice;
+    if (working || !host || !d || !networkPanel.open || !reachable) return;
+    working=true;
+    controls();
+    for (const id of ['network-close','network-fields','network-refresh']) $(id).disabled=true;
+    const abort=new AbortController(), timeout=setTimeout(()=>abort.abort(),12000);
+    try { await action(d,abort.signal); }
+    finally {
+        clearTimeout(timeout);
+        working=false;
+        $('network-close').disabled=$('network-refresh').disabled=false;
+        $('network-fields').disabled=!(networkCatalog?.online && networkCatalog.enabled);
+        controls();
+    }
+}
+
+function openNetwork(d) {
+    networkDevice=d;
+    text('network-id',[d.name,d.deviceId].filter(Boolean).join(' · '));
+    networkPanel.showModal();
+    return networkTask(loadNetwork);
+}
+$('network-refresh').onclick=()=>networkTask(loadNetwork);
+
+async function networkCapabilities(d,signal) {
+    const r=await rpc('network.controls',{deviceId:d.deviceId},signal);
+    if (r.protocol!=='fcs-gateway/1' || r.deviceId!==d.deviceId || !Array.isArray(r.controls) ||
+        typeof r.enabled!=='boolean' || typeof r.online!=='boolean' || !/^[a-f0-9]{32}$/.test(r.revision))
+        throw Error('无法核对网络节点');
+    return r;
+}
+
+async function loadNetwork(d,signal) {
+    resetNetwork();
+    text('network-readings','正在读取…');
+    const target=$('network-readings');
+    try {
+        const {sensors}=await deviceRequest(d,'sensors.list',{},signal);
+        inventories.set(d.deviceId,{sensors,hasHealth:false});
+        const keys=sensors.flatMap(s=>s.signals.map(signal=>[s.id,signal.id,signal.label]));
+        if (keys.length) {
+            const {data}=await deviceRequest(d,'data.read',{mode:'latest'},signal);
+            target.replaceChildren();
+            facts(keys.map(([sensor,id,label])=>{
+                const sample=data.find(s=>s.sensorId===sensor && s.signalId===id);
+                const value=sample?.valid===true && sample.value!=null
+                    ? [String(sample.value),sample.unit].filter(Boolean).join(' ') : '暂无有效读数';
+                return [sensor==='main'?(label || id):sensor+' / '+id,value];
+            }),target);
+            target.append(el('small','读取于 '+new Date().toLocaleTimeString()+'，点击刷新查看最新值。'));
+        } else text('network-readings','此节点没有声明可读取的信号。');
+    } catch {
+        inventories.delete(d.deviceId);
+        text('network-readings','读数暂不可用，请刷新。');
+    }
+    if (!host || networkDevice!==d) return;
+    try {
+        const r=await networkCapabilities(d,signal);
+        if (networkDevice!==d) return;
+        networkCatalog=r;
+        text('network-note',!r.online?'节点离线，无法操作。':!r.controls.length?'节点未声明操作。':
+            !r.enabled?'此网关仅允许读取。':'操作将发送到当前节点。发送前请核对设备和参数。');
+        if (!r.controls.length) return;
+        const select=$('network-action');
+        const empty=el('option','请选择');empty.value='';select.append(empty);
+        for(const c of r.controls) {
+            const option=el('option',c.label===c.id?c.id:c.label+' · '+c.id);
+            option.value=c.id;
+            select.append(option);
+        }
+        $('network-fields').hidden=false;
+        networkParameter();
+    } catch {
+        resetNetworkControls();
+        text('network-note','无法核对操作权限，请刷新。');
+    }
+}
+
+function resetNetworkControls() {
+    networkCatalog=null;
+    $('network-action').replaceChildren();
+    $('network-parameter').replaceChildren();
+    text('network-range','');
+    $('network-fields').hidden=$('network-fields').disabled=$('network-send').disabled=true;
+}
+const networkChoice=()=>networkCatalog?.controls.find(c=>c.id===$('network-action').value);
+function networkParameter() {
+    const c=networkChoice(), label=$('network-parameter');
+    label.replaceChildren();
+    label.hidden=true;
+    text('network-range','');
+    $('network-send').disabled=true;
+    if (!c || !networkCatalog.enabled || !networkCatalog.online) return;
+    if (c.valueType!=='trigger') {
+        let input;
+        if (c.valueType==='boolean' || c.options?.length) {
+            input=el('select','');
+            const empty=el('option','请选择');empty.value='';input.append(empty);
+            for (const v of c.valueType==='boolean' ? ['true','false'] : c.options) {
+                const option=el('option',c.valueType==='boolean' ? (v==='true'?'是（true）':'否（false）') : v);
+                option.value=v;input.append(option);
+            }
+        } else if (c.valueType==='string') {
+            input=el('input','');
+            input.maxLength=256;
+            input.autocomplete='off';
+        } else if (c.valueType==='number' || c.valueType==='integer') {
+            input=el('input','');
+            input.type='number';input.step=c.valueType==='integer'?'1':'any';
+            if (c.min!=null && c.max!=null) {
+                input.min=c.min;input.max=c.max;
+                text('network-range','范围 '+c.min+' 至 '+c.max+(c.unit?' '+c.unit:''));
+            } else if (c.unit) text('network-range','单位 '+c.unit);
+        } else return;
+        input.id='network-value';
+        label.append(document.createTextNode(c.valueType==='integer'?'参数（整数）':'参数'),input);
+        label.hidden=false;
+    }
+    $('network-send').disabled=false;
+}
+$('network-action').onchange=()=>{networkResult('');networkParameter();};
+
+function networkValue(c) {
+    if (c.valueType==='trigger') return null;
+    const input=$('network-value');
+    if (!input || !input.value || !input.checkValidity()) return;
+    if (c.valueType==='boolean') return input.value==='true';
+    if (c.valueType==='string') return input.value.length<=256?input.value:undefined;
+    if (c.valueType==='number' || c.valueType==='integer') {
+        const n=input.valueAsNumber;
+        if (Number.isFinite(n) && (c.valueType!=='integer'||Number.isSafeInteger(n))) return n;
+    }
+}
+
+$('network-send').onclick=async()=>{
+    const d=networkDevice,c=networkChoice(),catalog=networkCatalog;
+    if (working || !d || !c || !catalog.online || !catalog.enabled || !networkPanel.open) return;
+    const value=networkValue(c);
+    if (value===undefined) return networkResult('请填写符合要求的参数。',true);
+    const detail=value===null?'':(' · '+JSON.stringify(value)+(c.unit?' '+c.unit:''));
+    if (!confirm('向 '+d.deviceId+' 发送操作？\n'+c.label+' ('+c.id+')'+detail)) return;
+    await networkTask(async(device,signal)=>{
+        let sent=false;
+        networkResult('正在核对节点与操作权限…');
+        try {
+            // A reconnect invalidates the old catalogue, even for the same device ID.
+            const latest=await networkCapabilities(device,signal);
+            if (device!==d || networkDevice!==d || !latest.online || !latest.enabled || latest.revision!==catalog.revision ||
+                !latest.controls.some(x=>x.id===c.id)) throw Error('节点或权限已变化');
+            sent=true;
+            networkResult('已提交，等待设备回执…');
+            const result=await rpc('network.invoke',{deviceId:d.deviceId,arguments:{revision:catalog.revision,id:c.id,value}},signal);
+            if (networkDevice!==d) return;
+            if(result.protocol!=='fcs-gateway/1' || !/^[a-f0-9]{32}$/.test(result.requestId)) throw Error('无效回执');
+            if(result.status==='confirmed') networkResult('设备已确认。请刷新读数或查看实物核实结果。');
+            else if(result.status==='rejected') networkResult('设备已拒绝操作。',true);
+            else throw Error('未确认');
+        } catch {
+            if (networkDevice!==d || !host) return;
+            resetNetworkControls();
+            text('network-note','请刷新后再选择操作。');
+            networkResult(sent?'未收到有效确认，操作可能已执行。请核实设备状态，不会自动重试。':'节点、连接或权限已变化，未发送操作。',true);
+        }
+    });
+};
+
 async function openDevice(item) {
     if (working || !reachable || item.source) return;
     const d=item.record;
     focusKey=item.key;
+    if (isNetwork(d)) return openNetwork(d);
     selected=d;
     pluginItems=[];
     $('plugin-id').replaceChildren();

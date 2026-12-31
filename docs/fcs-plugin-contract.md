@@ -1,12 +1,14 @@
 # FCS 插件与脚本首版 / Plugins and scripts v1
 
+想先跑例子，选 [C3 光照事件插件](fcs-c3-plugin-guide.md)或[本机适配器与 HTTPS 通知预演](fcs-plugin-cookbook.md)。接入第三方网络设备的入口见[接入指南](fcs-integration.md)。
+
 当前开发版实现 USB 安装的 C3 MicroPython 动作插件、C3 光照阈值规则，以及桌面 Gateway/Linux host 的受限 Python 脚本。实际接口通过 `operations.list` 发现；旧固件的 planned 操作仍不可执行。完整 C3/WoL 实机验收待进行。
 
 ## 执行位置
 
 | 执行者 | 已实现 | 前提 |
 |---|---|---|
-| C3 | 稳定节点查询、WoL 动作插件、本地阈值/持续时间/回差/冷却 | 独立供电、已配网、通过 USB 安装并启用插件与后台采样 |
+| C3 | 信号查询、事件记录、WoL 动作插件、本地阈值/持续时间/回差/冷却 | 设备供电，通过 USB 安装并启用插件。阈值规则需后台采样，WoL 另需联网 |
 | FC 内置 Gateway | USB 插件安装管理、复杂多信号脚本、WoL、显式 HTTPS POST | Windows 在线；脚本功能另需 Python 3.10+ |
 | Linux/Docker host | 共享脚本解释器、LAN 数据采集、HA REST 桥接、WoL/HTTPS | 常驻服务器；Docker 内含 Python；不支持 USB 安装 |
 | Home Assistant | 通过 REST sensor 消费 FCS 数据，再用 HA 自动化联动其他设备 | 配置 HA 集成；无 FCS MQTT Discovery 自动发现 |
@@ -32,9 +34,9 @@
 | `plugin.begin` | `id,size,sha256`，返回临时 `token` |
 | `plugin.chunk` | `token,offset,hex`，最多 512 字节、严格顺序 |
 | `plugin.commit` / `plugin.abort` | `token`；提交校验长度、SHA-256、语法，不执行源码 |
-| `plugin.configure` | `id,enabled,settings`；安装/更新后默认禁用 |
+| `plugin.configure` | `id,enabled,settings`。安装或更新后默认禁用，设置重置为空对象。升级前保存原设置 |
 | `plugin.run` | `id,arguments`；一次执行，不重试 |
-| `plugin.rollback` / `plugin.remove` | `id`；回滚后禁用，卸载清除代码槽 |
+| `plugin.rollback` / `plugin.remove` | `id`。回滚恢复上一版代码并停用，不恢复旧设置。卸载清除代码槽和引用该插件的设备规则 |
 | `plugin.recover` | 无参数；退出安全模式，保留全部插件禁用 |
 | `rules.list` / `rules.set` | 无参数 / `rules` 数组；替换整份规则集 |
 
@@ -52,15 +54,17 @@
 
 脚本语言标识 `fcs-python-subset/1`，语法类似 Python，由随 Gateway 分发的 AST 解释器执行，不会 `exec` 用户源码。Windows 可设置 `FCS_PYTHON` 为已安装 Python 3.10+ 的完整路径；默认调用 `python`。缺少 Python 只影响脚本，节点查询和 C3 管理不依赖 Python。Linux 容器已包含 Python。
 
-在 FC 安装目录（Linux 将 EXE 换成 `./FluentControl.FcsHost`）：
+在一个空白、可写的练习目录打开 PowerShell，将下方程序路径换为自己的安装路径。独立 Host 可将程序替换为 `./FluentControl.FcsHost`。在写入实际配置前先预演一次。
 
 ```powershell
-.\FluentControl.FcsGateway.exe --script-create light-wake.json
-.\FluentControl.FcsGateway.exe --script-validate light-wake.json
-.\FluentControl.FcsGateway.exe --script-test light-wake.json signals.json
+$gateway = "C:\path\to\FluentControl.FcsGateway.exe"
+& $gateway --script-create light-wake.json
+& $gateway --script-validate light-wake.json
+'{"desk":{"value":500},"clock":{"utcHour":10,"utcMinute":0}}' | Set-Content signals.json -Encoding ascii
+& $gateway --script-test light-wake.json signals.json
 ```
 
-创建不会覆盖现有文件，初始 `enabled=false`。编辑 `inputs` 中设备/传感器/信号 ID 和 `targets.desktop` 的实际 MAC/广播地址。测试输入例如 `{"desk":{"value":500},"clock":{"utcHour":10,"utcMinute":0}}`。测试只输出动作意图，**不会发送 WoL 或 HTTP**。
+创建脚本不会覆盖已有脚本，初始 `enabled=false`。上面的命令会写入练习用的 `signals.json`。测试只输出动作意图，**不会发送 WoL 或 HTTP**。正式使用前，编辑 `inputs` 中设备、传感器、信号 ID 和 `targets.desktop` 的实际 MAC、广播地址，然后重新验证。
 
 脚本以真实 C3 作为输入时，每个 `inputs[]` 项都要填入当前 Gateway 的两个授权标识。下面三个 ID 仅作占位。其他设备省略 `ownershipId` 和 `readerId`。模拟测试只验证脚本逻辑，无法验证实物授权。
 
@@ -75,9 +79,9 @@
 
 运行时，所有 C3 输入都必须匹配归属与读取者并允许存储。HTTPS 动作要求每路 C3 输入均有上传权限，WoL 动作要求每路 C3 输入均有机主控制权限。更换读取者后重新核对动作、目标和授权。不要把 `ownerKey`、`readKey` 放入脚本。
 
-验证和测试通过后，将文件保存至 `%LOCALAPPDATA%\FluentControl\GatewayScripts`（可由 `FCS_SCRIPTS` 覆盖），显式改 `enabled=true`；FC 或 `FluentControl.FcsGateway.exe --serve` 需运行。Linux 为 `FCS_DATA/scripts`，容器默认 `/data/scripts`。修改文件后自动重载，不重放旧动作。`execution-status.json` 仅保存最近一次执行状态，不含凭据。
+验证和测试通过后，将脚本设为 `enabled=true`，放入正在运行的实例的脚本目录。Windows 内置 Gateway 使用 `%LOCALAPPDATA%\FluentControl\GatewayScripts`（可由 `FCS_SCRIPTS` 覆盖），需运行 FC 或 `FluentControl.FcsGateway.exe --serve`。独立 HTTP Host 使用 `FCS_DATA/scripts`，容器默认 `/data/scripts`。修改文件后自动重载，不重放旧动作。`execution-status.json` 仅保存最近一次执行状态，不含凭据。
 
-每份 JSON 有 `format:"fcs.gateway-script/1"`, `id`, `enabled`, `inputs`, `settings`, `targets`, `holdMs`, `cooldownMs`, `source`；可选 `rearmMode:"explicit"`，生成的示例使用明确回差：
+每份 JSON 有 `format:"fcs.gateway-script/1"`, `id`, `enabled`, `inputs`, `settings`, `targets`, `holdMs`, `cooldownMs`, `source`。可选 `rearmMode:"explicit"`。下面在 `--script-create` 生成的回差模板上增加了 UTC 时段条件。
 
 ```python
 def run(signals, settings):
@@ -101,7 +105,7 @@ def run(signals, settings):
 {"kind":"https","url":"https://your-service.example/telemetry","tokenFile":"/data/secrets/telemetry.token"}
 ```
 
-脚本返回 `{"action":"https","target":"cloud","data":{"illuminance":123}}`，`cloud` 必须匹配 `targets` 中同名配置。`tokenFile` 可省略；若配置，必须为绝对路径，读取为 Bearer token，不随脚本包分享。数据上限 8 KiB、5 秒超时、不跟随重定向、不自动重试或离线补传。由用户选择哪些信号上报并配置接收服务，接收端的授权/保留/删除由该服务负责；未提供 FCS 云账户或云存储服务。
+脚本返回 `{"action":"https","target":"cloud","data":{"illuminance":123}}`，`cloud` 必须匹配 `targets` 中同名配置。`tokenFile` 可省略，若配置，必须为绝对路径，读取为 Bearer token，不随脚本包分享。数据上限 8 KiB、5 秒超时、不跟随重定向、不自动重试或离线补传。由用户选择上报信号并配置接收服务。接收端负责授权、保留和删除。HTTPS 动作本身不提供账户或托管存储。[网站配对](fcs-cloud-link.md)和[历史记录](fcs-history.md)需分别配置。
 
 WoL 目标只允许私有 IPv4、UDP 7/9；发送 6 个 FF + 16 次目标 MAC。`sent` 仅证明提交发送，不证明目标已醒。Docker bridge 的广播通常不能穿透到实体 LAN；要在 Linux 上用 host network（同时调整 HTTP 监听/防火墙），或让 C3 执行 WoL。默认 Compose 保持较小暴露面，不自动开启 host network。
 
@@ -109,4 +113,4 @@ WoL 目标只允许私有 IPv4、UDP 7/9；发送 6 个 FF + 16 次目标 MAC。
 
 单元/集成测试覆盖存储限额、分块摘要、USB 权限、回滚、安全模式、触发重装、脚本禁止 I/O、资源预算、动作目标与干运行。Windows CI 检查安装包含执行器；Linux CI 验证原生和 Docker。实机 C3 运行内存、WDT/Wi-Fi 并发、真实网络广播、网卡唤醒与 HA 实例仍需验收。
 
-English: The development implementation supports trusted USB-installed MicroPython action plugins and bounded local threshold rules on C3, plus a restricted Python-syntax interpreter for desktop/Linux Gateway scripts. Create, validate and dry-run before enabling; dry-runs have no network effects. Windows scripting optionally requires Python 3.10+, while Docker includes it. Device code installation remains physical-USB-only. Actual free space is measured; 4 MiB flash is not plugin storage. HA uses the REST example; MQTT discovery, native Xiaomi certification, cloud accounts and plugin marketplaces are not implemented.
+The preview supports trusted USB-installed MicroPython action plugins and local threshold rules on C3, plus a restricted interpreter for desktop/Linux Gateway scripts. Create, validate and dry-run before enabling. Dry-runs have no network effects. Windows scripting needs Python 3.10+, while Docker includes it. Actual free space is measured separately from total flash. For HA use the REST example. The HTTPS action does not provision an account or hosted storage. See the [optional cloud link](fcs-cloud-link.md) for separate pairing and authorization.

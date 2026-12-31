@@ -8,6 +8,8 @@
     <Compile Include="../FluentControl.FcsGateway/FcsAccess.cs" Link="FcsAccess.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsSubscriptions.cs" Link="FcsSubscriptions.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsAdapters.cs" Link="FcsAdapters.cs" />
+    <Compile Include="../FluentControl.FcsGateway/FcsNetworkNodes.cs" Link="FcsNetworkNodes.cs" />
+    <Compile Include="../FluentControl.FcsGateway/FcsNetworkListener.cs" Link="FcsNetworkListener.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsGatewayTree.cs" Link="FcsGatewayTree.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsMounts.cs" Link="FcsMounts.cs" />
     <Compile Include="../FluentControl.FcsGateway/FcsManagement.cs" Link="FcsManagement.cs" />

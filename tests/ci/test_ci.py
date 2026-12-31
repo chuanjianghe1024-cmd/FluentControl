@@ -24,6 +24,8 @@ checks = load("check_repository", "check-repository.py")
 
 class ChangeTests(unittest.TestCase):
     def test_documentation_and_mixed_changes(self):
+        self.assertFalse(changes.requires_windows([".github/preview-release.json", "docs/releases/previews/v0.3.300-snap.md"]))
+        self.assertTrue(changes.requires_windows([".github/preview-release.json", "src/FluentControl.FcsGateway/Program.cs"]))
         self.assertFalse(changes.requires_windows(["README.md", "docs/wiki/Home.md", ".github/ISSUE_TEMPLATE/bug_report.yml"]))
         self.assertTrue(changes.requires_windows(["README.md", "src/FluentControl/App.xaml.cs"]))
         self.assertTrue(changes.requires_windows(["new-unknown-build-input"]))

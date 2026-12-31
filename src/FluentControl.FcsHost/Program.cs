@@ -96,7 +96,8 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
             throw new InvalidDataException("Requested transport is not available on this host.");
         var nodeSnapshot = op == "node.request" && Field("command") == "gateway.snapshot";
         var managerOnly = op is "manager.capabilities" or "nodes.save" or "nodes.remove" or "scripts.list" or
-            "adapters.status" or "gateway.snapshot" or "gateway.label" or "gateway.controlOrder";
+            "adapters.status" or "gateway.snapshot" or "gateway.label" or "gateway.controlOrder" or
+            "network.controls" or "network.invoke";
         if (!manager && (managerOnly || nodeSnapshot)) return Results.StatusCode(403);
         if (op == "discover" && manager) await host.ScanAsync(deadline.Token);
         if (op == "subscriptions.read")
@@ -114,6 +115,8 @@ app.MapPost("/rpc", async (HttpContext context, GatewayHost host) =>
                 await host.ReadGatewayAsync(id, root.TryGetProperty("arguments", out var snapshotArgs) ? snapshotArgs : default, deadline.Token, expected),
             "scripts.list" => FcsManagement.Scripts(Path.Combine(directory, "scripts")),
             "adapters.status" => host.Adapters.Status(),
+            "network.controls" => host.Adapters.Network.Controls(id),
+            "network.invoke" => await host.Adapters.Network.InvokeAsync(id, root.GetProperty("arguments"), deadline.Token),
             "nodes.save" => host.SaveNode(id, Field("ip")),
             "nodes.remove" => host.RemoveNode(id),
             "status" => new { protocol = "fcs-gateway/1", running = true, mode = "lan-host" },
@@ -139,7 +142,9 @@ internal sealed class Collector(GatewayHost host) : BackgroundService
             var adapters = host.Adapters.RunAsync(lifetime.Token); // Bind before starting collection.
             var collection = host.RunAsync(lifetime.Token);
             var subscriptions = host.Subscriptions.RunAsync(lifetime.Token);
-            var services = host.Adapters.Port == 0 ? new[] { collection, subscriptions } : new[] { adapters, collection, subscriptions };
+            var services = new List<Task> { collection, subscriptions };
+            if (host.Adapters.Port != 0) services.Add(adapters);
+            if (host.Adapters.Listener.Enabled) services.Add(host.Adapters.Listener.RunAsync(lifetime.Token));
             try { await Task.WhenAny(services); }
             finally { lifetime.Cancel(); }
             await Task.WhenAll(services); // Fail visibly if any service stops.

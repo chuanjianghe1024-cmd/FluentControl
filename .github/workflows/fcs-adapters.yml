@@ -57,6 +57,9 @@ jobs:
           dotnet run --project src/FluentControl.FcsHost -c Release --no-build -- --self-test
           python -m unittest discover -s tests/fcs-adapters -v
           python tests/fcs-adapters/integration.py
+      - name: Verify network node control and subscription over TLS
+        if: runner.os == 'Linux'
+        run: python tests/fcs-adapters/network_integration.py dotnet src/FluentControl.FcsHost/bin/Release/net10.0/FluentControl.FcsHost.dll
       - name: Verify Windows pipe Gateway
         if: runner.os == 'Windows'
         run: |
@@ -99,6 +102,8 @@ jobs:
             deploy/adapters/*.json
             deploy/adapters/*.xml
             docs/fcs-adapters.md
+            docs/fcs-network-nodes.md
+            examples/network-nodes/network-nodes.json
             docs/fcs-subscriptions.md
             LICENSE
           retention-days: 14

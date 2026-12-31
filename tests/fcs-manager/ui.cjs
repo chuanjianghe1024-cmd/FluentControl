@@ -2,6 +2,7 @@ const {chromium}=require('playwright');
 const fs=require('node:fs');const path=require('node:path');const assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.FCS_TEST_BROWSER,channel:process.platform==='win32'?'msedge':undefined});try{
 await require('./tree.cjs')(browser);
+await require('./network.cjs')(browser);
 await require('./modules.cjs')(browser);
 await require('./pairing.cjs')(browser);
 const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));const calls=[];

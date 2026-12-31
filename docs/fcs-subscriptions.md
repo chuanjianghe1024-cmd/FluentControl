@@ -1,5 +1,7 @@
 # 统一订阅与有线 ROS 2 / Shared subscriptions and wired ROS 2
 
+想先看到实际返回值，可以[启动模拟灯和本机 Gateway](fcs-integration.md#先跑模拟灯)。[Python 客户端](../examples/network-nodes/demo.py)演示了如何带游标读取两路信号、判断有效性并核对操作后的新读数。
+
 开发预览。**合并 Gateway 内部订阅核心，保留 ROS 2/DDS、OPC UA 各自的协议适配层。** FC、Gateway 脚本、ROS 遥测导出、OPC UA 本地资源导出读取同一套最新信号、接收时间与有效状态。C3 仍是 `fcs-node/2`，不安装 ROS、DDS 或 OPC UA。FC 仍只选择并消费 Gateway 信号。
 
 This preview shares one internal Gateway subscription core while retaining separate ROS 2/DDS and OPC UA adapters. FC, Gateway scripts and protocol exporters consume the same signal observations and quality. C3 and its flash layout remain unchanged; FC needs no ROS installation. Build clients and Gateway from this preview together: old Gateways do not implement this API, and readers do not silently fall back to a separate acquisition path.

@@ -1,5 +1,13 @@
 # 更新记录
 
+## Unreleased — 通用网络节点 / Network nodes
+
+- 新增[接入指南](docs/fcs-integration.md)，通过模拟灯、只读适配器和 C3 光照事件三个示例演示接入、开发插件与检查结果。
+- The [integration guide](docs/fcs-integration.md) walks through a simulated lamp, a read-only adapter and a C3 light event plugin with reproducible checks.
+
+- Windows Gateway 和独立 Host 新增可选的双向网络连接。节点自行声明读数和操作，管理页按声明生成控件。读数支持订阅，控制须单独授权。断线后旧指令失效。
+- Windows Gateway and the standalone Host now support an optional bidirectional connection. Devices declare signals and actions for subscriptions and the manager UI. Control requires a separate grant. Reconnecting invalidates outstanding requests.
+
 ## Unreleased — 桌面登录与分享 / Desktop sign-in and sharing
 
 - Windows 登录可跨重启恢复，联网使用自动续期，连续 30 天未使用后需重新登录。「设置 → 常规 → 管理登录设备」可在官网查看、重命名和退出其他设备。

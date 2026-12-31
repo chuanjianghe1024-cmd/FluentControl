@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "id": "light-high",
+      "pluginId": "light-event",
+      "sensorId": "ambient-01",
+      "signalId": "illuminance",
+      "above": 300,
+      "rearmBelow": 200,
+      "holdMs": 2000,
+      "cooldownMs": 30000,
+      "enabled": true,
+      "arguments": {}
+    }
+  ]
+}

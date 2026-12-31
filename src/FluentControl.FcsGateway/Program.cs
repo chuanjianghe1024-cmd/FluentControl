@@ -63,6 +63,9 @@ using var service = new GatewayRegistry();
 using var usb = new FcsUsb();
 _ = Task.Run(() => service.RunDiscoveryLoopAsync(lifetime.Token));
 var adapterTask = service.Adapters.RunAsync(lifetime.Token);
+var networkTask = service.Adapters.Listener.RunAsync(lifetime.Token);
+_ = networkTask.ContinueWith(_ => lifetime.Cancel(), CancellationToken.None,
+    TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 _ = adapterTask.ContinueWith(_ => lifetime.Cancel(), CancellationToken.None,
     TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 service.Subscriptions = new(async (id, cancel) =>
@@ -81,6 +84,7 @@ _ = new FcsScriptLoop(FcsScripts.DirectoryPath, service.Subscriptions.ScriptFram
 _ = Task.Run(() => GatewayUsbDiscovery.RunAsync(usb, service, lifetime.Token));
 using var pipeSlots = new SemaphoreSlim(48);
 using var subscriptionSlots = new SemaphoreSlim(32);
+using var networkSlots = new SemaphoreSlim(8);
 using var commandSlot = new SemaphoreSlim(1); // Preserve serialization of existing management requests.
 var clients = new List<Task>();
 async Task Serve(NamedPipeServerStream pipe)
@@ -100,12 +104,17 @@ async Task Serve(NamedPipeServerStream pipe)
             var line = input.ToString();
             if (line.Length == 0) return;
             using var document = JsonDocument.Parse(line);
-            var subscription = document.RootElement.TryGetProperty("operation", out var operation) &&
-                operation.ValueKind == JsonValueKind.String && operation.GetString() == "subscriptions.read";
-            var limiter = subscription ? subscriptionSlots : commandSlot;
-            if (subscription && !limiter.Wait(0))
+            var op = document.RootElement.TryGetProperty("operation", out var operation) &&
+                operation.ValueKind == JsonValueKind.String ? operation.GetString() : null;
+            // Never queue a physical action behind a slow request. Per-device exclusion lives in InvokeAsync.
+            var limiter = op switch {
+                "subscriptions.read" => subscriptionSlots,
+                "network.invoke" => networkSlots,
+                _ => commandSlot
+            };
+            if (limiter == commandSlot) await limiter.WaitAsync(timeout.Token);
+            else if (!limiter.Wait(0))
             { await writer.WriteLineAsync("{\"protocol\":\"fcs-gateway/1\",\"error\":\"busy\"}"); return; }
-            if (!subscription) await limiter.WaitAsync(timeout.Token);
             try
             {
                 var response = await FcsGatewayCommands.RunAsync(line, service, usb, timeout.Token);
@@ -139,7 +148,7 @@ try
 }
 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
 finally { lifetime.Cancel(); await Task.WhenAll(clients); }
-await Task.WhenAll(adapterTask, subscriptionTask);
+await Task.WhenAll(adapterTask, networkTask, subscriptionTask);
 
 internal sealed record GatewayDevice(string DeviceId, string Ip, string Status,
     double? Lux, DateTimeOffset? LastSampleUtc, DateTimeOffset LastSeenUtc,
@@ -557,7 +566,32 @@ internal static class GatewayChecks
         var rejected = JsonSerializer.SerializeToElement(unsafePort.Payload);
         if (!rejected.TryGetProperty("error", out _))
             throw new InvalidOperationException("Unsafe serial port selection not rejected.");
+        TestNetworkNode(registry, serial, Request);
         Console.WriteLine("PASS: FCS gateway USB rescan, stable identity, LAN/USB IPC and management boundaries.");
+    }
+
+    private static void TestNetworkNode(GatewayRegistry registry, FcsUsb serial, Func<object, JsonElement> request)
+    {
+        const string deviceId = "ext-net-fan";
+        var hello = JsonSerializer.SerializeToElement(new { protocol = "fcs-network/1", type = "hello", id = "fan",
+            controls = new[] { new { id = "speed", valueType = "integer", min = 0, max = 3 } } });
+        using var node = registry.Adapters.Network.Connect("fan", true, hello);
+        var catalog = request(new { operation = "network.controls", deviceId });
+        var devices = request(new { operation = "gateway.snapshot" }).GetProperty("devices");
+        if (!devices.EnumerateArray().Any(d => d.GetProperty("deviceId").GetString() == deviceId &&
+            d.GetProperty("adapterKind").GetString() == "network") || !catalog.GetProperty("enabled").GetBoolean() ||
+            !request(new { operation = "node.request", deviceId, command = "sampling.set",
+                arguments = new { sensorId = "main", enabled = true, intervalMs = 500 } }).TryGetProperty("error", out _))
+            throw new InvalidOperationException("Network node routing failed.");
+        var arguments = new { revision = catalog.GetProperty("revision").GetString(), id = "speed", value = 1 };
+        var pending = FcsGatewayCommands.RunAsync(JsonSerializer.Serialize(new { operation = "network.invoke", deviceId, arguments }),
+            registry, serial, CancellationToken.None);
+        if (!node.Commands.TryRead(out var frame)) throw new InvalidOperationException("Missing network action.");
+        var command = JsonSerializer.Deserialize<JsonElement>(frame);
+        node.Receive(JsonSerializer.SerializeToElement(new { type = "result", requestId = command.GetProperty("requestId"), ok = true }));
+        if (JsonSerializer.SerializeToElement(pending.GetAwaiter().GetResult().Payload).GetProperty("status").GetString() != "confirmed")
+            throw new InvalidOperationException("Missing network acknowledgement.");
+        Console.WriteLine("PASS: Windows manager routes declared network actions independently of C3 commands.");
     }
 
     private static void TestModules(Func<object, JsonElement> request)

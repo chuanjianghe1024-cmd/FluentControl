@@ -17,6 +17,8 @@ FcsAdapters Load(string name, params FcsAdapters.Grant[] grants)
 }
 try
 {
+    await NetworkListenerChecks.RunAsync(root, Check, Reject);
+    await NetworkChecks.RunAsync(root, Check, Reject);
     Check(FcsNode.IsWrite("bridge.configure"), "bridge pairing requires write authority");
     Check(!FcsNode.Routes.ContainsKey("bridge.configure"), "bridge configuration has no LAN route");
     Check(FcsNode.Routes["bridge.status"] == "/v2/bridge/status", "bridge status is read-only LAN metadata");

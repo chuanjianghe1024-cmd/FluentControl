@@ -11,7 +11,7 @@ import subprocess
 LIGHT_FILES = {
     "LICENSE", ".github/CODEOWNERS", ".github/PULL_REQUEST_TEMPLATE.md",
     ".github/dependabot.yml", ".github/requirements-ci.txt",
-    ".github/release.json", ".github/repository-metadata.json",
+    ".github/release.json", ".github/preview-release.json", ".github/repository-metadata.json",
     "scripts/publish-release.py", "scripts/publish-wiki.py",
 }
 LIGHT_PREFIXES = ("docs/", ".github/ISSUE_TEMPLATE/", ".github/rulesets/",

@@ -1,0 +1,8 @@
+{
+  "listenAddress": "127.0.0.1",
+  "listenPort": 9444,
+  "certificate": "network-server.pfx",
+  "nodes": [
+    { "id": "desk", "allowControl": true }
+  ]
+}

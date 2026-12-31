@@ -4,7 +4,7 @@ using System.Text.Json;
 internal sealed record GatewayCommandResult(object Payload, bool Shutdown = false);
 
 // A small typed IPC control plane. No arbitrary serial command, LAN URL or executable
-// can be supplied by the caller. Only USB management may mutate device state.
+// can be supplied by the caller. Generic network actions have separate per-node grants.
 internal static class FcsGatewayCommands
 {
     private const string Protocol = "fcs-gateway/1";
@@ -81,7 +81,8 @@ internal static class FcsGatewayCommands
             var identity = Field(root, "deviceId");
             var expected = FcsPin.Parse(root, op, identity);
             var arguments = root.TryGetProperty("arguments", out var args) ? args : default;
-            if (FcsAdapters.IsExternal(identity) && op != "node.request") throw new InvalidDataException("External resources are read-only.");
+            if (FcsAdapters.IsExternal(identity) && op is not ("node.request" or "network.controls" or "network.invoke"))
+                throw new InvalidDataException("Unsupported external resource operation.");
             if (FcsRecovery.Busy && op is not ("recovery.status" or "list" or "status" or "scripts.list" or "manager.capabilities" or "gateway.snapshot"))
                 return new(new { protocol = Protocol, error = "maintenance" });
             switch (op)
@@ -106,6 +107,10 @@ internal static class FcsGatewayCommands
                     return new(FcsManagement.Scripts(FcsScripts.DirectoryPath));
                 case "adapters.status":
                     return new(registry.Adapters.Status());
+                case "network.controls":
+                    return new(registry.Adapters.Network.Controls(identity));
+                case "network.invoke":
+                    return new(await registry.Adapters.Network.InvokeAsync(identity, arguments, cancel));
                 case "subscriptions.read":
                     return new(await (registry.Subscriptions ?? throw new IOException("Subscriptions unavailable.")).ReadAsync(arguments, cancel));
                 case "node.request":
@@ -145,7 +150,7 @@ internal static class FcsGatewayCommands
                     await registry.DiscoverAsync(cancel);
                     return new(new { protocol = Protocol, devices = registry.AllDevices() });
                 case "status":
-                    return new(new { protocol = Protocol, running = true, devices = registry.Snapshot().Length });
+                    return new(new { protocol = Protocol, running = true, devices = registry.AllDevices().Length });
                 case "capabilities":
                     return new(new { protocol = Protocol, deviceModel = "Device/Sensor/Signal/Endpoint",
                         transports = new[] { "usb", "lan" },

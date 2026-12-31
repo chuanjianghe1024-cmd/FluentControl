@@ -4,7 +4,9 @@
 
 FC 默认继续使用随安装包提供的本机 Windows Gateway：按需启动，无需 Docker，无需 NAS。USB 发现、配网、管理和本机显示器控制继续可用。设置 → 自动调节 → 设备与接入可选择远程网关，或点击“使用 FC 自带的本机网关”切回；切换会取消正在进行的自动亮度采样及过渡。
 
-独立 `FluentControl.FcsHost` 使用 .NET 10，面向 Linux amd64/arm64（NAS、树莓派等）。桌面及内置 Gateway 保持原运行时。两种 Gateway 编译同一份 `FcsNode.cs` 操作和参数校验，使用既定 `fcs-node/2`，不另建节点协议。远程宿主第一阶段只通过局域网读取节点，USB 管理仍只在 Windows 本机进行。路由器需要支持对应架构的完整 Linux/Docker；不承诺 OpenWrt/MIPS/32 位 ARM 均可用。
+独立 `FluentControl.FcsHost` 使用 .NET 10，面向 Linux amd64/arm64（NAS、树莓派等）。两种 Gateway 共用 `FcsNode.cs` 和 `fcs-node/2` 读数接口。远程宿主通过局域网读取 C3，USB 管理仍只在 Windows 本机进行。路由器需要支持对应架构的完整 Linux/Docker。
+
+另可启用[通用网络节点](fcs-network-nodes.md)。设备通过独立的 TLS 端口主动连接。默认关闭，控制权限按节点配置。在容器中，节点端口和管理端口需要分别配置。使用主机网络时绑定实际网卡地址，桥接模式使用容器内的指定网卡地址并将节点端口映射至受信任的局域网。证书需匹配设备实际连接的名称或地址。
 
 ### 统一管理页（2026-10-29 开发版）
 
@@ -13,7 +15,7 @@ Windows 与 Linux 编译同一份 `tools/fcs-manager` 页面和 `manager.capabil
 - Windows：保留 USB 扫描、配网、设备插件/规则、身份验证恢复。原来的本机随机会话令牌不变。
 - Linux/Docker：打开网关根地址（默认本机 `http://127.0.0.1:8767/`），输入 `manager.token`。可主动扫描局域网，或添加/更新设备 ID 与私人 IPv4；登记原子写入 `nodes.json` 并立即生效，无需重启。更换 IP 会丢弃该节点的旧 live 状态，重新验证身份。移除登记不清除设备配置或历史；再次扫描仍可能重新发现。
 - `gateway.token` 继续只用于 FC/HA 读取；独立生成的 `manager.token` 用于管理页，不能混用。令牌仅保存在页面内存，不写浏览器存储；断开或刷新后重新登录。配置页不显示令牌，服务日志不记录令牌。
-- Linux 目前仍是 LAN-only：USB、设备写入、插件安装和恢复入口不可用，后端也拒绝这些操作。两端脚本清单一致，但脚本创建/验证/安装仍通过对应宿主 CLI；本次不增加脚本编辑器。
+- Linux 不支持 USB、C3 配置写入、插件安装和恢复。通用网络节点只接受自己声明且网关授权的操作。两端脚本清单一致，脚本创建、验证和安装仍使用对应宿主 CLI。
 - HTTPS 反向代理需在宿主设置 `FCS_MANAGER_ORIGIN=https://gateway.example` 为浏览器实际访问的完整 origin（含非默认端口，无子路径），重启服务。默认按直连请求的 scheme/host 校验 Origin，不信任任意转发头；不开放 CORS。远程管理应通过 HTTPS 或 SSH 隧道访问。
 
 ```sh
@@ -52,7 +54,7 @@ FCS_DATA="$PWD/data" ASPNETCORE_URLS=http://127.0.0.1:8767 ./host-out/FluentCont
 
 ### 数据、权限和验证边界
 
-- `POST /rpc` 使用 `Authorization: Bearer <token>`，使用 `gateway.token` 时只允许 `status`、`list`/`discover`（读取后台发现结果）、`node.request` 的 LAN 只读操作及 `history.read`。`manager.token` 额外允许 `manager.capabilities`、`scripts.list`、`nodes.save/remove`，并让 `discover` 主动扫描；登记权限不授予设备写权限。`GET /healthz` 只报告进程存活，不代表传感器在线。USB、采样配置写入、停服务、插件安装及任意 URL 代理不开放。
+- `POST /rpc` 使用 `Authorization: Bearer <token>`。`gateway.token` 可读取状态、设备目录、节点信息、订阅和历史。`manager.token` 另可查看管理功能及脚本清单、管理设备目录、主动扫描，以及通过 `network.controls` 和 `network.invoke` 操作已授权的通用网络节点。登记一个 C3 的 IP 不会开启写权限。`GET /healthz` 只报告进程存活。USB、C3 采样配置写入、停服务、插件安装及任意 URL 代理不开放。
 - 后台统一采集，默认 2 秒一次，每轮最多并发 4 个节点，最多 32 个节点；客户端不会触发额外物理采集。网络读取限时、限长且禁止重定向。离线或身份改变立即停止提供 live 数据；重启只恢复历史，不把历史当作新样本。
 - FC 读取远程光照时同时检查节点 `valid/fresh`、单位及 Gateway 缓存年龄，最长 10 秒，网络耗时计入年龄。远程关闭不积压亮度命令；电脑恢复后必须重新读有效数据。
 - `history.jsonl` 最多 4096 条且不超过 8 MiB，整体滚动，容量不是固定天数；每分钟和正常退出时原子保存。掉电最多丢失上次保存后的一分钟。`history.read` 按 deviceId 返回最近 64 条，仅供读取，不回放控制。配置、令牌与历史均在数据卷中。
@@ -66,13 +68,13 @@ USB management/recovery remain Windows-only and are disabled and rejected on Lin
 
 FC still defaults to its bundled, on-demand Windows Gateway. No Docker or separate device is required. USB setup and display control stay on the PC. Under Automatic adjustment → Devices & setup, test and connect to an optional remote Gateway or switch back to FC's bundled Gateway. Switching cancels pending automatic samples and transitions.
 
-The independent .NET 10 host targets Linux amd64 and arm64. Both hosts compile the same node operation/argument validator and retain `fcs-node/2`. This first standalone version collects over LAN only. Router support depends on a compatible full Linux/Docker environment; MIPS and 32-bit ARM are not promised.
+The independent .NET 10 host targets Linux amd64 and arm64. Both hosts share the `fcs-node/2` validator. C3 access on Linux is read-only. Optional [network nodes](fcs-network-nodes.md#english-quick-start) connect to a separate TLS port and may receive explicitly granted commands. In Docker, configure that port separately and use a certificate matching the address the device connects to.
 
 Use the Docker commands above from the repository root. Replace the example node ID/IP with the physical device identity and a private IPv4 address, copy `nodes.json` into `/data`, then restart. The persistent named volume holds configuration, a generated 256-bit token and bounded history. Ports default to host loopback; expose a trusted HTTPS reverse proxy for other computers. For explicitly opted-in plaintext LAN use, bind the port to the host's private IP and select the corresponding FC checkbox. Credentials in URLs, redirects and public-IP HTTP are rejected. Tokens are protected with per-user DPAPI in FC.
 
 Bridge networking works with configured IPs. Optional UDP discovery (`discover: true`) generally requires Linux host networking in Docker; remove `ports`, set `network_mode: host`, and explicitly bind `ASPNETCORE_URLS` to the desired interface. Configured nodes take precedence. UI node registrations apply immediately; restart after manual file/token changes. Do not remove the data volume unless deletion is intended. For native Linux, publish self-contained as shown above; the sample systemd unit expects an `fcs` user and binaries at `/opt/fcs-gateway`, with state under `/var/lib/fcs-gateway`.
 
-With the reader token, `POST /rpc` exposes status, cached discovery/listing, LAN read-only node requests and the most recent 64 history records per device. The separate manager token additionally grants manager capabilities, script inventory, live discovery and persistent host node registration; it grants no device writes. The unauthenticated `/healthz` reports process liveness only. Remote USB, writes, shutdown, arbitrary URL forwarding, hosted cloud sync and remote MCP are not implemented. Existing local Windows MCP remains available.
+With the reader token, `POST /rpc` exposes status, cached discovery, node reads, subscriptions and recent history. The manager token adds management operations, script inventory, live discovery and persistent host registration. Only a manager can use `network.controls` and `network.invoke`. Invoking an action also requires the node's control grant. The unauthenticated `/healthz` reports process liveness only. USB setup, C3 writes, shutdown and arbitrary URL forwarding remain unavailable through the Host API.
 
 A single background collector serves all clients (default 2-second poll, up to 32 nodes, four concurrent nodes). Identity and operation availability are checked during collection. Failed or stale nodes cannot supply live data; restart does not promote history to live state. FC also checks validity, freshness, units and transport age, including request time, with a 10-second maximum. There is no offline brightness-command queue.
 

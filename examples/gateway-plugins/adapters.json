@@ -1,0 +1,20 @@
+{
+  "listenPort": 18767,
+  "adapters": [
+    {
+      "id": "lab",
+      "kind": "custom",
+      "enabled": false,
+      "signals": [
+        {
+          "deviceId": "ext-lab-desk",
+          "sensorId": "ambient",
+          "signalId": "illuminance",
+          "valueType": "number",
+          "unit": "lx",
+          "staleMilliseconds": 3000
+        }
+      ]
+    }
+  ]
+}

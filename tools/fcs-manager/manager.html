@@ -96,6 +96,17 @@ dialog{padding:22px;max-width:780px;width:92%;max-height:86vh;overflow:auto}
 .parent-row code{font-size:13px}
 .parent-row button{padding:5px 10px}
 #control-paused{accent-color:var(--accent)}
+#network-panel{max-width:640px}
+#network-panel h3{font-size:16px}
+#network-panel #network-readings{margin-bottom:20px}
+#network-panel .kv{overflow-wrap:anywhere}
+#network-panel dl{margin:0 0 14px}
+#network-panel fieldset{margin:0;padding:0;border:0;opacity:1}
+#network-panel .module-fields{margin:0}
+#network-panel select,#network-panel input{display:block;width:100%;margin-top:4px}
+#network-panel label{min-width:0}
+#network-result{background:var(--base);border-radius:8px;padding:10px 12px;font-size:14px}
+#network-result:empty{display:none}
 dialog::backdrop{background:#14272a66}
 fieldset{border:1px solid var(--stroke);border-radius:10px;min-width:0}
 fieldset:disabled{opacity:.8}
@@ -195,6 +206,7 @@ fieldset:disabled{opacity:.8}
 <button id="edit-label">编辑名称和位置</button>
 <button id="edit-control" hidden>父网关控制</button>
 <button id="load-sensors">读取传感器与能力</button>
+<button id="open-network" hidden>信号与操作</button>
 <button id="read-health">读取节点健康</button>
 <button id="load-scripts">读取脚本清单</button>
 </div>
@@ -202,6 +214,22 @@ fieldset:disabled{opacity:.8}
 </article>
 </main>
 </div>
+<dialog id="network-panel" aria-labelledby="network-title">
+<div class="row"><h2 id="network-title">网络节点</h2><button id="network-close">关闭</button></div>
+<p class="muted" id="network-id"></p>
+<div class="row"><h3>最近上报的信号</h3><button id="network-refresh">刷新读数与操作</button></div>
+<div id="network-readings"></div>
+<h3>设备操作</h3>
+<p id="network-note" class="muted"></p>
+<fieldset id="network-fields" disabled hidden>
+<div class="module-fields">
+<label>选择操作<select id="network-action"></select></label>
+<label id="network-parameter" hidden></label>
+</div>
+<div class="row"><small id="network-range"></small><button class="primary" id="network-send" disabled>确认并发送</button></div>
+</fieldset>
+<p id="network-result" role="status"></p>
+</dialog>
 <dialog id="control-editor" aria-labelledby="control-title">
 <h2 id="control-title">父网关控制</h2>
 <p class="muted">仅列出获准操作的父网关。当前主控失联且租约到期后，按顺序由首个在线候选接替。调整顺序不会切换正在工作的主控。</p>

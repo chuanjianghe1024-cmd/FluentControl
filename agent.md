@@ -1,5 +1,13 @@
 # FluentControl 项目结构、开发规范与计划
 
+## 通用网络节点（未发布）
+
+Windows Gateway 与独立 Host 共用 `FcsNetworkListener.cs` 和 `FcsNetworkNodes.cs`。[接入规范和示例](docs/fcs-network-nodes.md)允许设备或外部驱动通过一条 TLS 连接声明任意合规信号和操作。配置只登记节点身份及是否允许操作。读数沿用 `ext-net-<id>/main/<signal>` 和现有订阅。管理页通过 `network.controls` 和 `network.invoke` 发起操作。保留原有 C3 授权、只读适配器和 FC/HA 读取权限。回执与读数分开，断线或超时不重试。新增能力不自动进入云端、脚本或 MCP。
+
+回归入口为 `tests/FluentControl.FcsAdapters.Tests`、`tests/fcs-manager/ui.cjs` 与 `tests/fcs-adapters/network_integration.py`。实机验收需在真实局域网验证证书、断线、操作回执和设备实际状态。
+
+面向开发者的[接入指南](docs/fcs-integration.md)串联设备、适配器、订阅和动作插件。构建 Release 版 FcsHost 后分别运行 `python -B examples/network-nodes/demo.py`、`python -B examples/gateway-plugins/verify.py`。设备插件用 `python -B examples/c3-plugins/verify.py`，可加 `--firmware` 指向可信的配套固件源码。协议或样例变更时同步更新命令、能力声明和验收读数。
+
 ## Windows 账户和配置分享（未发布）
 
 入口在 `MainWindow.Community.cs` 和「设置 → 常规」。`DesktopSession` 处理默认浏览器登录、本机回调和 30 天滚动续期。`DesktopCredentialStore` 按 Windows 当前用户加密保存续期凭据，`DesktopExchange` 处理社区、个人配置和私有适配报告。登录不自动同步，只有确认选中的内容才会上传。自填下载地址不附带账号凭据。
@@ -169,6 +177,8 @@ dotnet build src/FluentControl/FluentControl.csproj -c Release -p:Platform=x64
 - 文档修改不必增加镜像实现的测试；发布自动化需验证来源、摘要、不覆盖既有发布与重试行为。
 
 ## 打包与发布
+
+- 2026-12-31 的通用节点预览是最后一次直接上线。后续先定[版本计划](docs/release-plan.md)，功能在分支开发，跨仓库每自然月合计最多集中上线两批。每个候选功能先在本地验真，记录实际结果并取得负责人确认。缺少验收、确认、更新日志或特性说明的功能顺延。不要把推送源码、CI 通过或网站自动构建当作发布许可。
 
 - 保留 WinUI XAML/PRI、嵌入本地化资源和必要反射支持；不能为缩包随意删除 DLL 或启用未经验证的裁剪。更改依赖后使用干净 publish 目录。
 - MSI 使用 WiX 7（所有者已于 2026-10-13 接受对应 OSMF EULA；未来主版本需重新审查）、当前用户安装、稳定 UpgradeCode/组件身份和既有数据目录。publish 与 MSI 使用同一个版本号；不要破坏升级或删除用户配置。

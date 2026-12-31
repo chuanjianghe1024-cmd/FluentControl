@@ -1,5 +1,7 @@
 # FCS C3 硬件模块开发规范 · Hardware modules v1
 
+模块清单绑定固件已有的传感器驱动。要让设备根据读数执行动作，参阅 [C3 光照事件插件](fcs-c3-plugin-guide.md)。如果传感器已由其他主机读取，按[接入指南](fcs-integration.md)发布读数即可。
+
 开发预览。适用于带 `fcs-module/1` 驱动目录的 FCS ESP32-C3 SuperMini 与配套 Windows Gateway。可用已焊排针的板子、传感器和跳线验证。首版定义逻辑端口和信号，未定义 PCB、插座方向或线色。不要据此判断其他 C3 板型兼容。
 
 ## 先跑通一个光照模块

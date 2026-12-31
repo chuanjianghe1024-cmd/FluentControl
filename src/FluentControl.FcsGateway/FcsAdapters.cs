@@ -15,6 +15,7 @@ internal sealed class FcsAdapters
         public required string DeviceId { get; init; }
         public required string SensorId { get; init; }
         public required string SignalId { get; init; }
+        [JsonIgnore] public string? Label { get; init; }
         public string ValueType { get; init; } = "number";
         public string Unit { get; init; } = "";
         public int StaleMilliseconds { get; init; } = 5000;
@@ -32,7 +33,7 @@ internal sealed class FcsAdapters
         public int ListenPort { get; init; }
         public Grant[] Adapters { get; init; } = [];
     }
-    private sealed record Sample(JsonElement Value, bool Valid, long Sequence, DateTimeOffset ReceivedAtUtc, long ReceivedTicks, double InitialAge, long Uptime);
+    internal sealed record Sample(JsonElement Value, bool Valid, long Sequence, DateTimeOffset ReceivedAtUtc, long ReceivedTicks, double InitialAge, long Uptime);
     private sealed class Producer(Grant grant, string token)
     {
         public readonly Grant Grant = grant;
@@ -49,6 +50,8 @@ internal sealed class FcsAdapters
     private readonly Dictionary<string, string> owners = new(StringComparer.Ordinal);
     private readonly long started = Stopwatch.GetTimestamp();
     public int Port { get; }
+    public FcsNetworkNodes Network { get; }
+    public FcsNetworkListener Listener { get; }
     public event Action<string>? Changed;
     public static bool IsExternal(string id) => id.StartsWith("ext-", StringComparison.Ordinal);
     public static string WindowsDirectory => Environment.GetEnvironmentVariable("FCS_DATA") ??
@@ -57,8 +60,11 @@ internal sealed class FcsAdapters
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     public FcsAdapters(string directory)
     {
+        // Keep fixed adapter grants authoritative even for a pre-existing ext-net-* name.
+        Network = new(owners.ContainsKey, id => Changed?.Invoke(id));
+        Listener = new(directory, Network);
         var path = Path.Combine(directory, "adapters.json");
-        if (!File.Exists(path)) return; // No listener, token or discovery by default.
+        if (!File.Exists(path)) return; // Local producer grants are independent of the optional node listener.
         if (new FileInfo(path).Length > 65536) throw new InvalidDataException("Adapter configuration exceeds 64 KiB.");
         var config = JsonSerializer.Deserialize<Configuration>(File.ReadAllText(path), Json) ?? throw new InvalidDataException("Missing adapter configuration.");
         if (config.Adapters is null || config.Adapters.Length > 16 || config.ListenPort is < 0 or > 65535)
@@ -112,7 +118,7 @@ internal sealed class FcsAdapters
             if (!allowed.Contains(field.Name) || !seen.Add(field.Name)) throw new InvalidDataException("Unknown or repeated adapter field.");
         if (seen.Count != allowed.Length) throw new InvalidDataException("Missing adapter field.");
     }
-    private static bool ValidValue(JsonElement value, string type) => type switch {
+    internal static bool ValidValue(JsonElement value, string type) => type switch {
         "number" => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n) && double.IsFinite(n),
         "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
         "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
@@ -171,7 +177,8 @@ internal sealed class FcsAdapters
         lock (gate) return owners.Keys.Order().Select(id => (object)new { deviceId = id, ip = "", usbPort = (string?)null,
             status = signals.Values.Any(s => s.DeviceId == id && Fresh(s)) ? "online" : "offline", lux = (double?)null,
             lastSampleUtc = samples.Where(s => s.Key.StartsWith(id + "/", StringComparison.Ordinal)).Select(s => (DateTimeOffset?)s.Value.ReceivedAtUtc).Max(),
-            transport = "adapter", adapterId = owners[id], adapterKind = producers[owners[id]].Grant.Kind }).ToArray();
+            transport = "adapter", adapterId = owners[id], adapterKind = producers[owners[id]].Grant.Kind })
+            .Concat(Network.Snapshot()).ToArray();
     }
     public object Status()
     {
@@ -184,45 +191,56 @@ internal sealed class FcsAdapters
         arguments = FcsNode.Arguments(operation, arguments);
         lock (gate)
         {
-            if (!owners.TryGetValue(id, out var owner) || operation is not ("node.info" or "sensors.list" or "operations.list" or "data.read"))
+            if (operation is not ("node.info" or "sensors.list" or "operations.list" or "data.read"))
                 throw new InvalidDataException("Adapter resource or operation unavailable.");
-            var selected = signals.Values.Where(s => s.DeviceId == id).ToArray();
-            var kind = producers[owner].Grant.Kind;
-            var sensors = selected.GroupBy(s => s.SensorId).Select((g, index) => new { id = g.Key, index, kind = "adapter", model = kind, physical = false,
-                driver = new { status = "ready" }, signals = g.Select(s => new { id = s.SignalId, unit = s.Unit, valueType = s.ValueType, readable = true, minIntervalMs = 100 }).ToArray(),
-                extensions = new Dictionary<string, object> { ["fcs.adapter"] = new { adapterId = owner, kind } } }).ToArray();
-            var operations = new[] { "node.info", "sensors.list", "operations.list", "data.read" }.Select(op => new { id = op, state = "available", access = "read", scope = "node", transports = new[] { "gateway" }, parameters = Array.Empty<object>(), extensions = new { } }).ToArray();
-            var frame = new Dictionary<string, object?> { ["protocol"] = "fcs-node/2", ["deviceId"] = id, ["ok"] = true };
-            var age = 0d; var maximum = selected.Min(s => s.StaleMilliseconds); DateTimeOffset? received = null;
-            switch (operation)
-            {
-                case "node.info":
-                    frame["hardware"] = new { sensors, board = "gateway-adapter", physical = false };
-                    frame["software"] = new { version = "fcs-adapter/1", operations };
-                    frame["extensions"] = new Dictionary<string, object> { ["fcs.adapter"] = new { adapterId = owner, kind, virtualDevice = true } }; break;
-                case "sensors.list": frame["sensors"] = sensors; break;
-                case "operations.list": frame["operations"] = operations; break;
-                case "data.read":
-                    string? Filter(string name) => arguments.TryGetProperty(name, out var p) ? p.GetString() : null;
-                    selected = selected.Where(s => (Filter("sensorId") is not { } sensor || sensor == s.SensorId) && (Filter("signalId") is not { } signal || signal == s.SignalId)).ToArray();
-                    if (selected.Length == 0) throw new InvalidDataException("Unknown signal.");
-                    maximum = selected.Min(s => s.StaleMilliseconds);
-                    frame["data"] = selected.Select(s => {
-                        samples.TryGetValue(s.Key, out var sample); var fresh = Fresh(s); var latest = Filter("mode") == "latest";
-                        age = Math.Max(age, sample == null ? s.StaleMilliseconds + 1 : Age(sample));
-                        if (sample != null && (received == null || sample.ReceivedAtUtc < received)) received = sample.ReceivedAtUtc;
-                        return new { sensorId = s.SensorId, signalId = s.SignalId, valueType = s.ValueType, unit = s.Unit,
-                            value = fresh ? (object?)sample!.Value : null, valid = fresh, fresh = fresh && !latest,
-                            sequence = sample?.Sequence ?? 0, uptimeMs = sample?.Uptime ?? 0,
-                            status = fresh ? (latest ? "cached" : "ready") : "adapter_unavailable",
-                            extensions = new Dictionary<string, object> { ["fcs.adapter"] = new { adapterId = owner, kind, timestampBasis = "adapter-receipt",
-                                receivedAtUtc = sample?.ReceivedAtUtc, maxAgeMilliseconds = s.StaleMilliseconds,
-                                sampleAgeMilliseconds = (int)Math.Min(int.MaxValue, sample == null ? s.StaleMilliseconds + 1 : Age(sample)) } } };
-                    }).ToArray(); break;
-            }
-            return new { protocol = "fcs-gateway/1", result = frame, transport = "adapter", receivedAtUtc = received,
-                sampleAgeMilliseconds = (int)Math.Min(int.MaxValue, age), maxAgeMilliseconds = maximum };
+            if (!owners.TryGetValue(id, out var owner)) return Network.Read(id, operation, arguments);
+            return ReadFrame(id, operation, arguments, owner, producers[owner].Grant.Kind,
+                signals.Values.Where(s => s.DeviceId == id).ToArray(), samples);
         }
+    }
+    private sealed record SignalInfo(string id, string unit, string valueType,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? label,
+        bool readable = true, int minIntervalMs = 100);
+
+    internal static object ReadFrame(string id, string operation, JsonElement arguments, string owner, string kind,
+        Signal[] selected, IReadOnlyDictionary<string, Sample> samples)
+    {
+        var sensors = selected.GroupBy(s => s.SensorId).Select((g, index) => new { id = g.Key, index, kind = "adapter", model = kind, physical = false,
+            driver = new { status = "ready" }, signals = g.Select(s => new SignalInfo(s.SignalId, s.Unit, s.ValueType, s.Label)).ToArray(),
+            extensions = new Dictionary<string, object> { ["fcs.adapter"] = new { adapterId = owner, kind } } }).ToArray();
+        string[] reads = selected.Length == 0 ? ["node.info", "sensors.list", "operations.list"] :
+            ["node.info", "sensors.list", "operations.list", "data.read"];
+        var operations = reads.Select(op => new { id = op, state = "available", access = "read", scope = "node", transports = new[] { "gateway" }, parameters = Array.Empty<object>(), extensions = new { } }).ToArray();
+        var frame = new Dictionary<string, object?> { ["protocol"] = "fcs-node/2", ["deviceId"] = id, ["ok"] = true };
+        var age = 0d; var maximum = selected.Length == 0 ? 0 : selected.Min(s => s.StaleMilliseconds); DateTimeOffset? received = null;
+        switch (operation)
+        {
+            case "node.info":
+                frame["hardware"] = new { sensors, board = "gateway-adapter", physical = false };
+                frame["software"] = new { version = kind == "network" ? "fcs-network/1" : "fcs-adapter/1", operations };
+                frame["extensions"] = new Dictionary<string, object> { ["fcs.adapter"] = new { adapterId = owner, kind, virtualDevice = true } }; break;
+            case "sensors.list": frame["sensors"] = sensors; break;
+            case "operations.list": frame["operations"] = operations; break;
+            case "data.read":
+                string? Filter(string name) => arguments.TryGetProperty(name, out var p) ? p.GetString() : null;
+                selected = selected.Where(s => (Filter("sensorId") is not { } sensor || sensor == s.SensorId) && (Filter("signalId") is not { } signal || signal == s.SignalId)).ToArray();
+                if (selected.Length == 0) throw new InvalidDataException("Unknown signal.");
+                maximum = selected.Min(s => s.StaleMilliseconds);
+                frame["data"] = selected.Select(s => {
+                    samples.TryGetValue(s.Key, out var sample); var fresh = sample is { Valid: true } && Age(sample) <= s.StaleMilliseconds; var latest = Filter("mode") == "latest";
+                    age = Math.Max(age, sample == null ? s.StaleMilliseconds + 1 : Age(sample));
+                    if (sample != null && (received == null || sample.ReceivedAtUtc < received)) received = sample.ReceivedAtUtc;
+                    return new { sensorId = s.SensorId, signalId = s.SignalId, valueType = s.ValueType, unit = s.Unit,
+                        value = fresh ? (object?)sample!.Value : null, valid = fresh, fresh = fresh && !latest,
+                        sequence = sample?.Sequence ?? 0, uptimeMs = sample?.Uptime ?? 0,
+                        status = fresh ? (latest ? "cached" : "ready") : "adapter_unavailable",
+                        extensions = new Dictionary<string, object> { ["fcs.adapter"] = new { adapterId = owner, kind, timestampBasis = "adapter-receipt",
+                            receivedAtUtc = sample?.ReceivedAtUtc, maxAgeMilliseconds = s.StaleMilliseconds,
+                            sampleAgeMilliseconds = (int)Math.Min(int.MaxValue, sample == null ? s.StaleMilliseconds + 1 : Age(sample)) } } };
+                }).ToArray(); break;
+        }
+        return new { protocol = "fcs-gateway/1", result = frame, transport = "adapter", receivedAtUtc = received,
+            sampleAgeMilliseconds = (int)Math.Min(int.MaxValue, age), maxAgeMilliseconds = maximum };
     }
     public Task RunAsync(CancellationToken cancel)
     {

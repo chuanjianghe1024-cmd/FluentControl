@@ -1,0 +1,21 @@
+{
+  "format": "fcs.gateway-script/1",
+  "id": "desk-light",
+  "enabled": false,
+  "rearmMode": "explicit",
+  "holdMs": 4000,
+  "cooldownMs": 60000,
+  "inputs": [
+    {
+      "name": "desk",
+      "deviceId": "ext-lab-desk",
+      "sensorId": "ambient",
+      "signalId": "illuminance"
+    }
+  ],
+  "settings": { "below": 200, "above": 300 },
+  "targets": {
+    "notice": { "kind": "https", "url": "https://example.invalid/desk-light" }
+  },
+  "source": "def run(signals, settings):\n    lux = signals['desk']['value']\n    if lux < settings['below']:\n        return [{'action': 'rearm'}]\n    if lux > settings['above']:\n        return [{'action': 'https', 'target': 'notice', 'data': {'lux': lux}}]\n    return []\n"
+}

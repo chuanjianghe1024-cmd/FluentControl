@@ -33,3 +33,7 @@ __pycache__/
 c3-bh1750-????????????.json
 *-reader.json
 mobile-quick.json
+network-tokens/
+*.pfx
+/data/network-nodes.json
+/.fcs/network-nodes.json

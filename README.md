@@ -5,6 +5,8 @@
 
 # FluentControl · 聚合控制
 
+[接入设备与开发插件 / Device and plugin guides](docs/fcs-integration.md) · [版本计划 / Release plan](docs/release-plan.md) · [更新日志 / Changelog](CHANGELOG.md)
+
 **多屏、声音、麦克风与鼠标，一个面板就够。**  
 **Your displays, audio, microphone and mouse — in one panel.**
 
@@ -284,6 +286,10 @@ The FC preview defaults to its bundled local Gateway. An optional Linux/Docker G
 
 ### C3 插件与 Gateway 脚本 / C3 plugins and Gateway scripts
 
+**第一次接入设备？** 从[接入指南](docs/fcs-integration.md)选一条路径。可以先在电脑上[跑一盏模拟灯](docs/fcs-integration.md#先跑模拟灯)、[接入已有采集程序并预演通知](docs/fcs-plugin-cookbook.md)，或[写一个 C3 光照事件插件](docs/fcs-c3-plugin-guide.md)。三个实验都不需要实物。
+
+**Connecting a device?** Start with the [integration guide](docs/fcs-integration.md#english-quick-start). Try a simulated lamp, [publish readings and preview a notification](docs/fcs-plugin-cookbook.md), or [build a C3 action plugin](docs/fcs-c3-plugin-guide.md#english-quick-start). All three labs work without hardware.
+
 在 [Windows Gateway 管理页](docs/fcs-gateway.md)用所有者凭据管理 C3 USB 插件和本地 WoL 规则。用 Gateway 命令行创建、验证或试运行脚本。C3 输入须绑定当前归属和读者，实际唤醒待实机验证。Windows 脚本需 Python 3.10+。
 
 Use the [Windows Gateway manager](docs/fcs-gateway.md) with owner credentials to manage C3 USB plugins and local WoL rules. The Gateway CLI creates, validates and dry-runs scripts. Bind each C3 input to its current owner and reader. Windows scripts need Python 3.10+. Physical wake-up testing is pending. [操作与限制 / Setup and limits](docs/fcs-plugin-contract.md).
@@ -312,6 +318,12 @@ The Gateway development preview adds read-only SocketCAN and explicit ROS 2 topi
 可选 ESP-NOW 小节点与 BTHome v2 广播经 C3 桥接 Wi-Fi，复用 Gateway 授权目录和统一订阅；FC 继续勾选信号。配套固件、USB 配对、可信 worker、协议子集、运行步骤与实机验收边界见 [无线接入桥指南](docs/fcs-wireless-bridge.md)。这是未发行预览，无自动云上传/共享，尚未捆绑 worker 或完成射频验收。
 
 An optional C3 bridge imports paired ESP-NOW nodes and selected BTHome v2 broadcasts into existing Gateway grants/subscriptions. See the [setup guide](docs/fcs-wireless-bridge.md) for matching firmware, USB provisioning, trusted worker setup and limitations. This unreleased preview does not imply RF acceptance, automatic worker packaging or cloud/sharing activation.
+
+### 通用网络节点 / Network nodes
+
+开发版 Gateway 可以接入自制传感器、灯具和其他网络设备。设备或驱动通过一条加密连接声明读数和操作，管理页据此显示控件。只读窗磁、只接收指令的风扇和能读写的灯都可以接入。默认关闭，控制权按设备单独开启。[用模拟灯试一下](docs/fcs-network-nodes.md)。
+
+The Gateway preview accepts devices and drivers that describe their readings and actions over one TLS connection. A contact sensor can report only, a fan can accept commands only, and a lamp can do both. The listener is optional and each node needs a separate control grant. [Try the simulated lamp](docs/fcs-network-nodes.md#english-quick-start).
 
 ### FCS 设备树与可选共享 / FCS device tree and optional sharing
 

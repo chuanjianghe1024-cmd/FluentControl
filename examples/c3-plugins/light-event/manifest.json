@@ -1,0 +1,6 @@
+{
+  "id": "light-event",
+  "version": "1.0.0",
+  "runtime": "micropython-v1",
+  "permissions": ["events.emit"]
+}
