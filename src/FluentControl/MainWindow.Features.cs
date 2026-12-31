@@ -558,9 +558,10 @@ public sealed partial class MainWindow
             // before exercising the system audio controls below.
             await RefreshAsync();
             await CheckProfilesAndThemeAsync();
-        await CheckSettingsNavigationAsync();
-        await CheckAdaptivePreviewAsync();
-        await CheckTrayMenuAsync();
+            await CheckSettingsNavigationAsync();
+            await CheckCommunityAsync();
+            await CheckAdaptivePreviewAsync();
+            await CheckTrayMenuAsync();
             var profile = new ControlProfile { Name = "UI test profile", Values = CaptureProfile() };
             state.Profiles.Add(profile);
             var brightness = displayDevices[0].Channels.First(x => x.PropertyKey == "brightness");

@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        desktopSession = new DesktopSession(persist: !uiTest);
         IDisplayHdrBackend hdrBackend = uiTest ? new UiTestData.HdrBackend() : new WindowsDisplayHdrBackend();
         hdr = new DisplayHdrController(hdrBackend, StartupLog.Write);
         InitializeSystemColor(hdrBackend);
@@ -47,6 +48,15 @@ public sealed partial class MainWindow : Window
         InitializeFeatures();
         InitializeAdaptiveAutomation();
         initialized = true;
+        if (!uiTest)
+        {
+            Activated += (_, args) =>
+            {
+                if (args.WindowActivationState != WindowActivationState.Deactivated) AccountActivity();
+            };
+            ShellRoot.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => AccountActivity()), true);
+            ShellRoot.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, _) => AccountActivity()), true);
+        }
         Navigation.SelectedItem = Navigation.MenuItems[0];
         identificationTimer.Tick += (_, _) => CloseIdentification();
         audioRefreshTimer.Tick += async (_, _) => await RefreshSystemAudioAsync();
@@ -61,6 +71,8 @@ public sealed partial class MainWindow : Window
         Closed += async (_, _) =>
         {
             closed = true;
+            communityLifetime.Cancel();
+            desktopSession.Close();
             StopAdaptiveAutomation();
             audioRefreshTimer.Stop();
             colorRefreshTimer.Stop();
@@ -424,6 +436,13 @@ public sealed partial class MainWindow : Window
     }
     private async Task RunUiChecksAsync()
     {
+        if (Environment.GetCommandLineArgs().Contains("--community-only"))
+        {
+            try { await CheckCommunityAsync(); StartupLog.Write("Community UI checks passed"); }
+            catch (Exception ex) { StartupLog.Write("Community UI checks failed: " + ex); }
+            finally { await ExitWithColorRestoreAsync(); }
+            return;
+        }
         try
         {
             await CheckWindowSizingAsync();

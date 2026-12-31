@@ -41,7 +41,9 @@
 - 本地总配置、公开型号预设、OSD 配对文件是不同用途的数据，不要混为同一种导入文件。
 - 分享前检查自己填写的别名、场景名、应用标签和备注。公共型号文件不包含本机设备实例、序列号或音频路由身份。
 
-想获得其他人的配置，目前可以交换本地 JSON 文件；在线分享服务尚未部署。
+开发版的在线功能需要网站配套更新。打开「型号配置库 → 分享 / 导入」，无需账号即可浏览社区或使用本机文件与链接。选择「我的云端配置」或「上传本机配置」时，浏览器会请你登录并确认授权，成功后自动回到应用。搜索时可填写配置名称、描述或显示器型号。选中结果，查看导入预览，再决定是否加入配置库。
+
+上传时只勾选希望分享的预设。默认保存私有草稿，勾选公开后任何人都能下载。展开「查看发送内容」，检查别名、标签和备注后再确认。收到公开分享链接后，可直接粘贴到「本机文件与链接 → 从网站链接下载」。登录本身不会上传数据。在「设置 → 常规」退出桌面账号，浏览器仍保持原有会话。重启后可恢复登录，联网使用时自动续期。连续 30 天未使用需重新登录。选择「管理登录设备」可在网站查看浏览器和 Windows 登录记录，修改昵称或让其他设备退出。离线退出只清除本机凭据，如需立即撤销服务器上的登录，可在另一台联网设备上操作。
 
 ## English
 
@@ -53,7 +55,11 @@ The model library includes connected models and models with saved presets. Ident
 
 Export all model presets or a selected model. Import stores data without applying it; matching content is deduplicated and differing content is retained separately. Offline models can be imported. Cross-model application uses only supported parameters and options and can be saved under the target model.
 
-Application/game labels are descriptive filters, not automatic app-switch rules. Global profiles, portable model presets and OSD pairing files serve different purposes. Review user-written names, labels and notes before sharing. Portable model files exclude local device instances, serial numbers and audio identities. Local JSON exchange is available; the online sharing service is not deployed.
+Application and game labels are descriptive filters. They do not trigger app switching. Global profiles, portable model presets and OSD pairing files serve different purposes. Portable model files exclude local device instances, serial numbers and audio identities.
+
+In the development build, open Model preset library → Share / import. Public browsing and local JSON files work without signing in. My cloud presets and Upload local presets open your browser for authorization, then return to the app. Search by title, description or model and preview before importing. These online features require the matching website update.
+
+Select individual presets to upload and check aliases, tags and notes in Review outgoing data. Uploads default to private drafts. Anyone can download a public preset. Paste a public share link into Local files and links → Download from web link to preview it. Signing in alone sends no presets. Settings → General signs you out of the app independently of the browser. Sign-in survives restarts and renews on use while online. Sign in again after 30 days of inactivity. Select Manage signed-in devices to review, rename or sign out other Windows and browser sessions. If you sign out offline, only the local credential is removed. Use another connected device to revoke the server session immediately.
 
 ## 自动亮度与数据来源 / Automatic brightness and data sources
 

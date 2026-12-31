@@ -13,6 +13,9 @@ static ControlChannel Channel(string name, double initial, Action<double> write,
 };
 
 Strings.ValidateCatalog();
+await DesktopSessionTests.RunAsync();
+await DesktopExchangeTests.RunAsync();
+if (args.Contains("--desktop-only")) { Console.WriteLine("Desktop account and sharing tests passed."); return; }
 await AdaptivePresetTests.RunAsync();
 AdaptiveAutomationTests.Run();
 LocalLightSensorTests.Run();

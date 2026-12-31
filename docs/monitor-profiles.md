@@ -81,15 +81,20 @@
 
 客户端已支持应用/游戏、型号（名称或 PnP 码）、品牌的单条件或多条件筛选。非空维度按 AND 组合、文本不区分大小写；多个屏幕的场景中，型号和品牌必须匹配同一个屏幕。应用标签只用于信息与筛选，**不会自动启动程序或切换配置**。
 
-`IMonitorProfileExchange` / `HttpMonitorProfileExchange` 支持 HTTPS 下载和 JSON POST 批量上传。下载入口已接入 UI；上传按钮与网站登录尚未接入，计划官网及 API 域名为 `https://fctrl.app`。独立网站代码位于 [FluentControl-Web](https://github.com/chuanjianghe1024-cmd/FluentControl-Web)，已实现配置查询、认证和作者归属等服务端逻辑，正式部署及登录密钥配置仍单独进行。桌面客户端不会自动请求该域名，没有自动上传或后台网络请求。基础接口如下（部署后相对此域名，完整服务端行为以网站仓库为准）：
+开发版在「型号配置库 → 分享 / 导入」提供社区搜索、个人云端配置和本机配置上传。选择配置后，先核对发送内容和可见性，再确认上传。每次创建一个新配置包，默认保存为私有草稿。下载进入导入预览，确认后合并到本机库，不自动应用到屏幕。本机文件和自填 HTTPS 链接继续走原有流程，不携带桌面凭据。
+
+桌面客户端只向 `https://fctrl.app` 的指定账户接口发送桌面凭据。配套网站需先完成[桌面登录部署](https://github.com/chuanjianghe1024-cmd/FluentControl-Web/blob/main/docs/login.md)。浏览器负责登录和授权，应用不读取网页 Cookie。
 
 | 接口 | 用途 |
 | --- | --- |
 | `GET /api/v2/profiles?application=Photoshop&modelId=DEL1234&brand=Dell` | 一个或多个可选维度 AND 筛选，返回分页摘要 |
 | `GET /api/v2/profiles/{id}` | 返回完整 v2 JSON；可直接粘贴此 HTTPS 链接下载 |
-| `POST /api/v2/profiles` | 接收 v2 JSON，需要网站认证；桌面端发布按钮尚未接入 |
+| `POST /api/v2/profiles` | 网页端创建配置，要求网站会话 |
+| `GET /api/desktop/profiles` 和 `GET /api/desktop/profiles/{id}?revision=1` | 获取本人的配置列表和指定版本，包括私有草稿 |
+| `POST /api/desktop/profiles` | 新建所选配置，明确传入 `draft` 或 `public`。公开后返回分享链接 |
+| `POST /api/desktop/adapter-reports` | 单独确认后提交实机适配报告，仅供审核 |
 
-服务端索引 `applications[]` 和每个 monitor 的 `modelId/modelName/brand`；以 bundle 或场景为搜索结果均须保留所属 bundle 与 scene 标识，避免跨屏错误匹配。下载不跟随重定向，20 秒超时，流式大小限制。认证、作者归属、删除、分页及版本管理由独立网站负责，服务端独立校验；审核与运营策略不能用客户端校验代替。共享文件是纯数据，不携带命令、DLL、私有码脚本或可执行路径。
+服务端索引 `applications[]` 和每个 monitor 的 `modelId/modelName/brand`。按配置包或场景搜索时保留所属配置包与场景标识，避免跨屏错误匹配。社区与个人下载不跟随重定向，25 秒超时，流式读取上限 1 MiB。认证、作者归属、删除、分页及版本管理由网站负责并独立校验。共享文件是纯数据，不携带命令、DLL、私有码脚本或可执行路径。
 
 通用功能只读探测，联动取所有已连接屏幕能力和选项的并集（含不同型号），写入仅针对支持的屏幕。`IMonitorModelAdapter` 为随应用审核发布的适配器预留，尚无动态加载器或厂商 SDK。
 

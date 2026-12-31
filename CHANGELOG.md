@@ -1,5 +1,12 @@
 # 更新记录
 
+## Unreleased — 桌面登录与分享 / Desktop sign-in and sharing
+
+- Windows 登录可跨重启恢复，联网使用自动续期，连续 30 天未使用后需重新登录。「设置 → 常规 → 管理登录设备」可在官网查看、重命名和退出其他设备。
+- Windows sign-in survives restarts and renews on use while online. After 30 days of inactivity, sign in again. Open Settings → General → Manage signed-in devices to review, rename or sign out other sessions on the website.
+- 在默认浏览器确认登录，自动返回应用。在「分享 / 导入」搜索社区或自己的配置，预览后导入。上传时逐项选择，默认为私有草稿。适配助手可预览并提交不含原始能力串的私有报告。需要网站配套更新。
+- Authorize in the default browser and return to the app. Search community and personal presets, preview imports and choose which presets to upload. Uploads default to private drafts. Review private diagnostic reports before sending them without raw capabilities. Requires the matching website update.
+
 ## Unreleased — Microsoft Store
 
 - 新增 x64 MSIX 打包和解包校验。商店构建由 Windows 管理启动项，通过 Microsoft Store 检查更新。尚未上架，官网安装包的签名状态不变。

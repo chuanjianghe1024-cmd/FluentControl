@@ -67,7 +67,7 @@ FluentControl 是一款面向 Windows 的 **DDC/CI 显示器亮度与多屏控�
 
 显示器可用功能取决于型号、固件、连接方式和当前模式。HDR、节能模式、转接器及扩展坞可能限制调节；带有音频输出也不一定支持显示器硬件音量遥控。FC 软件菜单已提供，**直接打开和导航显示器原厂 OSD 仍需经过验证的型号适配**。v0.3.92 提供实验性的[本地 OSD 配对助手](docs/osd-pairing.md)：自动列出已声明的未知指令，逐次试发并按观察到的效果绑定遥控，支持部分配对和可选文件分享，无需上传。
 
-**本地预设、JSON 导入导出已可用。** 配置分享站与在线型号适配库尚未部署，在线查询及报告提交暂不可用。计划域名为 [fctrl.app](https://fctrl.app)，配套网站独立维护于 [FluentControl-Web](https://github.com/chuanjianghe1024-cmd/FluentControl-Web)。
+**本地预设、JSON 导入导出无需登录。** 开发版在「设置 → 常规」加入浏览器登录和登录设备管理。联网使用自动续期，连续 30 天未使用后需重新登录。在「分享 / 导入」中可搜索社区、下载自己的配置，或选择预设存为私有草稿、公开分享。导入前会显示预览。桌面登录与直传须等配套 [FluentControl-Web](https://github.com/chuanjianghe1024-cmd/FluentControl-Web) 和新版客户端发布后使用。详见[分享说明](docs/monitor-profiles.md)。
 
 ### 配套硬件
 
@@ -194,7 +194,7 @@ Primarily designed for **Windows 11 x64**. Fully exit the previous version from 
 
 Available monitor controls depend on the model, firmware, connection and active mode. HDR, power-saving modes, adapters and docks may restrict adjustments. An audio output does not necessarily provide remote control of the monitor's hardware volume. The FC software menu is available; **opening and navigating a monitor's native OSD requires a verified model-specific adapter**. v0.3.92 includes an experimental [local OSD pairing assistant](docs/osd-pairing.md): automatically discover advertised unknown commands, test them one at a time, bind observed effects and optionally exchange files without uploading or signing in.
 
-**Local presets and JSON import/export are available.** The sharing service and online adapter catalog have not been deployed, so online lookup and report submission are not available yet. The planned domain is [fctrl.app](https://fctrl.app); the companion website is maintained separately in [FluentControl-Web](https://github.com/chuanjianghe1024-cmd/FluentControl-Web).
+**Local presets and JSON exchange work offline.** The development build adds browser sign-in under Settings → General. Share / import lets you browse community presets, retrieve your own, preview imports and save selected presets as private drafts or share them publicly. Desktop sign-in and uploads require the matching [FluentControl-Web](https://github.com/chuanjianghe1024-cmd/FluentControl-Web) and Windows releases. See [preset sharing](docs/monitor-profiles.md).
 
 ### Companion hardware
 

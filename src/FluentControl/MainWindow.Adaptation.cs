@@ -53,9 +53,12 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(sample, "diagnostic-sample");
         AutomationProperties.SetAutomationId(export, "diagnostic-export");
         buttons.Children.Add(baseline); buttons.Children.Add(sample); buttons.Children.Add(export); body.Children.Add(buttons);
-        var submit = new Button { Content = T("导出并前往网站提交", "Export and submit on the website"), IsEnabled = false };
+        var submit = new Button { Content = T("提交私有报告", "Submit private report"), IsEnabled = false };
+        AutomationProperties.SetAutomationId(submit, "diagnostic-submit");
         body.Children.Add(submit);
-        body.Children.Add(Empty(T("提交时会打开网站；使用 GitHub 或 Google 登录后，选择刚导出的报告上传。", "Submission opens the website. Sign in with GitHub or Google, then choose the exported report to upload.")));
+        var review = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
+        body.Children.Add(review);
+        body.Children.Add(Empty(T("报告含读数和备注，仅供适配审核。原始能力串留在本机。", "The report includes readings and notes for reviewers. Raw capabilities stay on this PC.")));
         var includeRaw = new CheckBox { Content = new TextBlock { Text = T("导出时附带原始能力串（可能含设备标识）", "Include raw capabilities in export (may contain device identifiers)"), TextWrapping = TextWrapping.Wrap, MaxWidth = 370 } };
         body.Children.Add(includeRaw);
         var progress = new ProgressBar { IsIndeterminate = false, Visibility = Visibility.Collapsed };
@@ -81,7 +84,7 @@ public sealed partial class MainWindow
             baseline.IsEnabled = !busy && monitorDiagnosticBaseline is null && !captureCancellation.IsCancellationRequested;
             sample.IsEnabled = !busy && monitorDiagnosticBaseline is not null && !string.IsNullOrWhiteSpace(label.Text) && monitorDiagnosticObservations.Count < MonitorDiagnostics.MaxObservations && !captureCancellation.IsCancellationRequested;
             export.IsEnabled = !busy && monitorDiagnosticBaseline is not null;
-            submit.IsEnabled = export.IsEnabled;
+            submit.IsEnabled = export.IsEnabled && !uiTest;
             connection.IsEnabled = environment.IsEnabled = label.IsEnabled = !busy;
         }
         string Reading(DiagnosticReading? r) => r is null ? "—" : r.Status switch
@@ -165,7 +168,7 @@ public sealed partial class MainWindow
         }
         baseline.Click += async (_, _) => { if (busy) return; monitorDiagnosticCapture = CaptureAsync(); await monitorDiagnosticCapture; };
         sample.Click += async (_, _) => { if (busy) return; monitorDiagnosticCapture = CaptureAsync(); await monitorDiagnosticCapture; };
-        async Task ExportAsync(bool submitToWebsite)
+        async Task ExportAsync()
         {
             if (!Active() || busy || monitorDiagnosticBaseline is null) return;
             busy = true; UpdateButtons();
@@ -177,14 +180,62 @@ public sealed partial class MainWindow
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 var file = await picker.PickSaveFileAsync(); if (file is null || !Active()) return;
                 await FileIO.WriteTextAsync(file, json);
-                if (submitToWebsite && Active()) await Windows.System.Launcher.LaunchUriAsync(new Uri("https://fctrl.app/adapters/submit"));
                 if (Active()) status.Text = T("诊断报告已导出。", "Diagnostic report exported.");
             }
             catch (Exception ex) { if (Active()) status.Text = ex.Message; }
             finally { busy = false; if (Active()) UpdateButtons(); }
         }
-        export.Click += async (_, _) => await ExportAsync(false);
-        submit.Click += async (_, _) => await ExportAsync(true);
+        export.Click += async (_, _) => await ExportAsync();
+        submit.Click += async (_, _) =>
+        {
+            if (!Active() || busy || uiTest || monitorDiagnosticBaseline is null) return;
+            busy = true; UpdateButtons();
+            void EndReview()
+            {
+                if (!Active()) return;
+                busy = false;
+                review.Visibility = Visibility.Collapsed;
+                review.Children.Clear();
+                submit.Visibility = Visibility.Visible;
+                UpdateButtons();
+            }
+            try
+            {
+                if (!desktopSession.IsSignedIn)
+                {
+                    submit.Content = WaitingText;
+                    if (!await ConnectDesktopAsync(lifetime.Token) || !Active())
+                    {
+                        if (Active()) { submit.Content = T("提交私有报告", "Submit private report"); status.Text = T("未提交报告", "Report not submitted"); EndReview(); }
+                        return;
+                    }
+                    submit.Content = T("提交私有报告", "Submit private report");
+                }
+                // Freeze this exact, redacted snapshot. The file export checkbox is local only.
+                var payload = Report(false);
+                submit.Visibility = Visibility.Collapsed;
+                review.Children.Add(Empty(desktopSession.DisplayName + " · " + T("提交前请检查备注中是否有个人信息。", "Check notes for personal information before submitting.")));
+                review.Children.Add(OutgoingPreview(payload));
+                var confirm = new Button { Content = ConfirmText };
+                var back = new Button { Content = T("返回", "Back") };
+                review.Children.Add(confirm); review.Children.Add(back);
+                review.Visibility = Visibility.Visible;
+                back.Click += (_, _) => EndReview();
+                confirm.Click += async (_, _) =>
+                {
+                    if (!Active() || !confirm.IsEnabled) return;
+                    back.IsEnabled = confirm.IsEnabled = false;
+                    try
+                    {
+                        var id = await new DesktopExchange(desktopSession).ReportAsync(payload, lifetime.Token);
+                        if (Active()) status.Text = T("报告已提交审核。", "Report submitted for review.") + " · " + id.ToString("D");
+                    }
+                    catch (Exception ex) { if (Active()) status.Text = CommunityError(ex); }
+                    finally { EndReview(); }
+                };
+            }
+            catch (Exception ex) { if (Active()) status.Text = CommunityError(ex); EndReview(); }
+        };
         dialog.Closing += (_, _) => { open = false; lifetime.Cancel(); };
         try { await dialog.ShowAsync(); }
         catch (Exception ex) { if (!closed) ShowStatus(ex.Message, InfoBarSeverity.Error); }

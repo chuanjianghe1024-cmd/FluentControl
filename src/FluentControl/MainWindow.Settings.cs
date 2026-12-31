@@ -50,6 +50,7 @@ public sealed partial class MainWindow
             section.Children.Add(SettingsRow(title, description, toggle));
         }
         Section("general", T("常规", "General"));
+        section.Children.Add(AccountRow());
         var languageChoices = LanguageOptions();
         var languages = new ComboBox { ItemsSource = languageChoices, DisplayMemberPath = "Name", SelectedItem = languageChoices.FirstOrDefault(x => x.Code == state.Settings.Language) ?? languageChoices[0], MinWidth = 170 };
         languages.SelectionChanged += async (_, _) =>

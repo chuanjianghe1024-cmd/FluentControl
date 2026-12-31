@@ -132,6 +132,8 @@ public sealed partial class MainWindow
         try { if (systemColor is not null) await Task.Run(systemColor.RestoreAll); }
         catch (Exception ex) { StartupLog.Write("System color exit recovery: " + ex); }
         finally { gate.Release(); }
+        desktopSession.Close();
+        await desktopSession.FinishPendingRefreshAsync();
         colorExitReady = true; exitRequested = true; Close();
     }
 }

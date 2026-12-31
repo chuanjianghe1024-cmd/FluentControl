@@ -44,6 +44,9 @@
     <Compile Include="../../src/FluentControl/Services/MonitorHardwareInfo.cs" Link="MonitorHardwareInfo.cs" />
     <Compile Include="../../src/FluentControl/Services/MonitorPresetLibrary.cs" Link="MonitorPresetLibrary.cs" />
     <Compile Include="../../src/FluentControl/Services/ProfileExchange.cs" Link="ProfileExchange.cs" />
+    <Compile Include="../../src/FluentControl/Services/DesktopSession.cs" Link="DesktopSession.cs" />
+    <Compile Include="../../src/FluentControl/Services/DesktopCredentialStore.cs" Link="DesktopCredentialStore.cs" />
+    <Compile Include="../../src/FluentControl/Services/DesktopExchange.cs" Link="DesktopExchange.cs" />
     <Compile Include="../../src/FluentControl/Services/ProfileGroups.cs" Link="ProfileGroups.cs" />
     <Compile Include="../../src/FluentControl/Services/ProfileBundles.cs" Link="ProfileBundles.cs" />
     <Compile Include="../../src/FluentControl/Services/MonitorLinking.cs" Link="MonitorLinking.cs" />

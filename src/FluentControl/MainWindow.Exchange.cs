@@ -8,19 +8,18 @@ namespace FluentControl;
 
 public sealed partial class MainWindow
 {
-    private async void ProfileExchange_Click(object sender, RoutedEventArgs e)
+    private async Task LocalExchangeAsync()
     {
         var actions = new ComboBox { ItemsSource = new[] { T("批量导出配置", "Export profile bundle"), T("从文件导入", "Import from file"), T("从网站链接下载", "Download from web link") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var name = new TextBox { Header = T("文件名称", "File name"), Text = T("我的显示器配置", "My display profiles"), MaxLength = 80 };
         var models = state.MonitorPresets.Select(p => p.Monitor).Where(m => ModelIdentity.IsValid(m.ModelId)).DistinctBy(m => m.ModelId).ToArray();
         var model = new ComboBox { Header = T("显示器型号", "Monitor model"), ItemsSource = new[] { T("全部型号", "All models") }.Concat(models.Select(m => m.ModelName + " · " + m.ModelId)).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var exportOptions = new StackPanel { Spacing = 10 }; exportOptions.Children.Add(name); exportOptions.Children.Add(model);
-        var url = new TextBox { Header = T("配置 JSON 的 HTTPS 链接", "HTTPS link to profile JSON"), PlaceholderText = "https://…", Visibility = Visibility.Collapsed };
+        var url = new TextBox { Header = T("从网站链接下载", "Download from web link"), PlaceholderText = "https://fctrl.app/profiles/…", Visibility = Visibility.Collapsed };
         actions.SelectionChanged += (_, _) => { exportOptions.Visibility = actions.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; url.Visibility = actions.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed; };
         var content = new StackPanel { Spacing = 12, MinWidth = 360 }; content.Children.Add(actions); content.Children.Add(exportOptions); content.Children.Add(url);
         content.Children.Add(Empty(T("导出已保存的显示器场景，包含屏幕别名、型号、品牌和应用标签；不含设备序列号、音频设备或本机路径。", "Exports saved monitor scenes with display aliases, models, brands and application tags; excludes serial numbers, audio devices and local paths.")));
         content.Children.Add(Empty(T("同时包含已读取的固件、MCCS 版本与控制能力，用于型号和参数匹配；能力信息不保证目标屏幕兼容。", "Includes observed firmware, MCCS version and control capabilities for model and parameter matching; capabilities do not guarantee target compatibility.")));
-        content.Children.Add(Empty(T("网站上传：接口已预留，等待分享网站接入。", "Website upload: interface reserved until the sharing site is connected.")));
         try
         {
             var result = await new ContentDialog { Title = T("分享 / 导入", "Share / import"), Content = new ScrollViewer { Content = content, MaxHeight = 480 }, PrimaryButtonText = T("继续", "Continue"), CloseButtonText = T("取消", "Cancel"), RequestedTheme = ShellRoot.RequestedTheme, XamlRoot = Root.XamlRoot }.ShowAsync();
@@ -47,7 +46,8 @@ public sealed partial class MainWindow
             {
                 ProfileExchangeButton.IsEnabled = false;
                 ShowStatus(T("正在下载配置…", "Downloading profile…"), InfoBarSeverity.Informational);
-                bundle = await new HttpMonitorProfileExchange().DownloadAsync(new Uri(url.Text.Trim())); groupName = bundle.Name;
+                var source = DesktopExchange.ResolveImportLink(new Uri(url.Text.Trim()));
+                bundle = await new HttpMonitorProfileExchange().DownloadAsync(source, communityLifetime.Token); groupName = bundle.Name;
             }
             if (!closed) await ImportDisplaysAsync(bundle, groupName);
         }
@@ -68,11 +68,13 @@ public sealed partial class MainWindow
     private async Task ImportDisplaysAsync(SharedProfileBundle bundle, string suggestedGroup)
     {
         var imported = MonitorPresetLibrary.Import(bundle, state.MonitorPresets, suggestedGroup);
+        if (imported.Count == 0) { ShowStatus(T("这些配置已在本机配置库中。", "These presets are already in your library."), InfoBarSeverity.Informational); return; }
         var modelNames = imported.GroupBy(p => MonitorPresetLibrary.GroupKey(p.Monitor)).Select(g => MonitorPresetLibrary.GroupName(g.First().Monitor) + " · " + g.Count());
         var body = new StackPanel { Spacing = 10 };
         body.Children.Add(Empty(T("按显示器型号合并到配置库；无需连接设备，导入不会改变硬件。相同配置去重，重名内容另存。", "Merge into the library by monitor model. No device connection is needed and importing does not change hardware. Identical presets are deduplicated; differing namesakes are kept.")));
         body.Children.Add(Empty(string.Join("\n", modelNames)));
-        var dialog = new ContentDialog { Title = T("导入预览", "Import preview"), Content = new ScrollViewer { Content = body, MaxHeight = 400 }, PrimaryButtonText = T("导入全部配置", "Import all profiles"), CloseButtonText = T("取消", "Cancel"), RequestedTheme = ShellRoot.RequestedTheme, XamlRoot = Root.XamlRoot };
+        body.Children.Add(Empty(string.Join("\n", imported.Select(p => p.Name))));
+        var dialog = CommunityDialog(T("导入预览", "Import preview"), body, T("导入全部配置", "Import all profiles"));
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || closed) return;
         state.MonitorPresets.AddRange(imported);
         if (!SaveState()) { state.MonitorPresets.RemoveAll(imported.Contains); return; }

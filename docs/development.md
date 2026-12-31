@@ -14,6 +14,17 @@ dotnet run --project tests/FluentControl.Tests -c Release
 
 桌面应用和 MSI 不使用 Node.js。Actions 官方组件自身使用的 Node 运行时不属于应用依赖。网站在独立的 FluentControl-Web 仓库构建。
 
+### 桌面登录与配置分享验证
+
+下列检查使用模拟设备和测试数据。第一条测试登录回调、30 天无活动过期、临时目录中的凭据加密和重启恢复、并发续期、撤销与配置交换。编译 Release x64 后，第二条检查常规设置、社区浏览、取消导入、选择上传内容和默认私有草稿，不访问正式账户或写入显示器。
+
+```powershell
+dotnet run --project tests/FluentControl.Tests -c Release -- --desktop-only
+.\src\FluentControl\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\FluentControl.exe --ui-test --community-only
+```
+
+配套网站更新后，用测试账户分别验证浏览器允许和取消、切回窗口、私有草稿隔离与退出。在网页「登录设备」中撤销测试桌面登录，确认原凭据不能访问或续期。确认导入只更新本机配置库。用不含个人信息的预设验证公开分享链接。
+
 ## 本地生成 MSI 与现代 Setup
 
 现代 Win11 风格入口、运行时边界与双包发布规则见[现代安装器](modern-installer.md)。独立 Setup 前端目标为 .NET Framework 4.8，构建机器需具备 4.8 targeting pack（Visual Studio 安装器可添加；Windows CI 已提供）。最终用户使用 Windows 自带 Framework，主应用仍自包含 .NET 8。以下 MSI 向导描述仍适用于单独运行 MSI；Setup 使用显式“启动”按钮、独立主题和八语言界面。
