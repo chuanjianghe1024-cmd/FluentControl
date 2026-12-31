@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-正式版 v0.3.145、预览版 v0.3.272-snap 及普通 GitHub Actions 构建未签名。发布附件中的 SHA-256 只用于文件完整性校验。品牌名称 `FluentControl`、MSI Manufacturer 和文件 Company 只是产品元数据，不代表 Windows 已验证的发布者。
+正式版 v0.3.145、预览版 v0.3.277-snap 及普通 GitHub Actions 构建未签名。发布附件中的 SHA-256 只用于文件完整性校验。品牌名称 `FluentControl`、MSI Manufacturer 和文件 Company 只是产品元数据，不代表 Windows 已验证的发布者。
 
 “发布者未知”需要给应用及 MSI 添加有效的 Authenticode 代码签名。官网域名和 HTTPS 证书不能替代代码签名证书，自签名证书也不会自动获得其他用户的 Windows 信任。发布者名称来自证书中经过身份验证的个人或组织，不能任意改成域名。
 

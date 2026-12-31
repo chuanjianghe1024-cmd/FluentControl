@@ -1,6 +1,8 @@
 # 社区维护与流程切换 / Community maintenance
 
-## 当前模式：维护者可直推，社区走 PR
+## 开发和发布
+
+提交权限和发布安排分开管理。遵循[版本计划](release-plan.md)，开发使用分支，验收和确认后再集中上线。每个自然月最多两批，每版提供更新日志和特性说明。
 
 仓库负责人为 [@chuanjianghe1024-cmd](https://github.com/chuanjianghe1024-cmd)。社区贡献通过短期分支或 fork 的 PR 进入 `main`；维护者目前保留直接推送能力。新增社区文件、CODEOWNERS 和 CI **不会自行开启分支保护**。严格规则只作为 `.github/rulesets/community-main.json` 中的禁用模板保存，本次没有向 GitHub 应用活动规则。
 
@@ -87,6 +89,8 @@ act workflow_dispatch -W .github/workflows/ci.yml -j repository-checks --contain
 参考：[GitHub Rulesets 导入](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)、[必需检查与跳过行为](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)、[act 运行器范围](https://nektosact.com/usage/runners.html)。
 
 ## English
+
+Use branches for development. Follow the [release plan](release-plan.md) and confirm local acceptance before publishing. Coordinate at most two public batches per calendar month, each with a changelog and a feature guide.
 
 Start onboarding with a small documentation PR from a fork: review the diff before approving any first-time workflow run, verify both named checks appear, then review and merge without granting write access. Inspect workflow/script changes before approving execution; do not request contributor tokens or promote PR installers.
 

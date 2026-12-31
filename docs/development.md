@@ -99,6 +99,8 @@ Windows 发布目录验证：`./scripts/Test-DdcHost.ps1`。它只发送一个�
 
 ### Snap 预览发布
 
+预览和正式版本共用[版本计划](release-plan.md)及[批次记录](release-batches.json)。本地验收后取得负责人确认，并在更新日志、计划和双语特性说明中填写完整标签。清单的离线检查只核对格式，实际发布时还要与当月已发布的 GitHub 版本核对。
+
 预览使用 `.github/preview-release.json`，结构与正式版清单相同，但必须有 `"prerelease": true`。
 版本仍填写安装包的数字版本 `0.3.<run_number>`；标签自动追加 `-snap`，说明放在
 `docs/releases/previews/v<版本>-snap.md`。只有完整通过 main Windows 构建、UI、MSI、Setup

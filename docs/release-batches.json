@@ -1,0 +1,17 @@
+{
+  "2026-12": {
+    "1": {
+      "windowsTag": "v0.3.272-snap",
+      "scope": "C3 pairing preview"
+    },
+    "2": {
+      "windowsTag": "v0.3.277-snap",
+      "scope": "Network nodes, desktop sessions and sharing, plugin guides, website preview download",
+      "sourceCommit": "6dbdec4fa3a1afa3d2c1e8e16cfe1def3d5e441b",
+      "runId": 52927851247,
+      "localVerification": "2026-12-31 Windows x64. Desktop account and sharing checks, Gateway self-test, simulated lamp 40% to 65% with 182.5 lx readback, local adapter and C3 plugin examples. Physical devices and production browser handoff pending.",
+      "confirmed": true,
+      "confirmation": "2026-12-31 maintainer requested this final direct rollout. Subsequent releases require confirmation of local acceptance for the specific candidate."
+    }
+  }
+}

@@ -1,21 +1,21 @@
 {
-  "version": "0.3.272",
+  "version": "0.3.277",
   "prerelease": true,
-  "sourceCommit": "a4e596d78822df49be4a6de39fae088ee212b102",
-  "runId": 52520676401,
-  "artifactId": 18146665362,
+  "sourceCommit": "6dbdec4fa3a1afa3d2c1e8e16cfe1def3d5e441b",
+  "runId": 52927851247,
+  "artifactId": 18315246595,
   "artifactName": "FluentControl-MSI-x64",
-  "archiveSha256": "72ac582aa16c818eb0d0463f854c4eebbb39e1767d65893fa83615ea51ef8e4b",
-  "fileName": "FluentControl-0.3.272-x64.msi",
-  "bytes": 124230776,
-  "sha256": "f3f764244b83f811d816630f53c6b34f11851a860ce349f84f372b72338ef0f3",
-  "notes": "docs/releases/previews/v0.3.272-snap.md",
+  "archiveSha256": "5192656898851c7390e0721cd5361d4b15c0073ea7415ce7ee0c2ced5467be50",
+  "fileName": "FluentControl-0.3.277-x64.msi",
+  "bytes": 124275832,
+  "sha256": "5fbbeb6878a0ec81c81575837f5c999a9add41c8b1c9274ba97af6ec91fdadf1",
+  "notes": "docs/releases/previews/v0.3.277-snap.md",
   "setup": {
-    "artifactId": 18145886803,
+    "artifactId": 18314439606,
     "artifactName": "FluentControl-Setup-x64",
-    "archiveSha256": "b20ba0161e1e044bb725dad47c48b87cf5b0df6d79d13ad53627c9b365365c9f",
-    "fileName": "FluentControl-0.3.272-x64-Setup.exe",
-    "bytes": 127037761,
-    "sha256": "fc0be21f36d12d6ba2cd1e0f665686a7d60192b9e3e297126dc496d3be6cb76e"
+    "archiveSha256": "a213656949eb4d47847e80ae3f5a02fd972833d9a624ba273090a2cbea77951a",
+    "fileName": "FluentControl-0.3.277-x64-Setup.exe",
+    "bytes": 127078357,
+    "sha256": "f395e5034d27dd73db4d1d369c1926249826d4c61edcde86f1effd09a117d932"
   }
 }

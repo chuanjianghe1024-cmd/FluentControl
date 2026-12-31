@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Promote exact tested MSI/optional Setup assets; never rebuild or replace."""
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -208,6 +209,46 @@ def sync_notes(repo):
         print(f'Synced release notes: {updated["html_url"]}')
 
 
+def check_batch(m, tag, base):
+    """Check new public installers only. Published retries are read-only."""
+    local = timezone(timedelta(hours=8))
+    month = datetime.now(local).strftime("%Y-%m")
+    ledger = json.loads((ROOT / "docs/release-batches.json").read_text(encoding="utf-8"))
+    slots = ledger.get(month, {})
+    require(isinstance(slots, dict) and slots.keys() <= {"1", "2"}, "Invalid monthly release slots")
+    matches = [b for b in slots.values() if b.get("windowsTag") == tag]
+    require(len(matches) == 1, "Schedule the version once in the current release month")
+    batch = matches[0]
+    require(batch["sourceCommit"] == m["sourceCommit"] and batch["runId"] == m["runId"],
+            "Acceptance does not match the candidate")
+    require(batch.get("confirmed") is True and all(
+        isinstance(batch.get(field), str) and batch[field].strip()
+        for field in ("confirmation", "localVerification", "scope")), "Missing local acceptance or confirmation")
+    notes = (ROOT / m["notes"]).read_text(encoding="utf-8").strip()
+    require(notes.startswith(f"# FluentControl {tag}\n")
+            and re.search(r"^## 中文\s+\S.*^## English\s+\S", notes, re.M | re.S),
+            "Missing bilingual feature notes")
+    for doc in ("CHANGELOG.md", "docs/release-plan.md"):
+        require(tag in (ROOT / doc).read_text(encoding="utf-8"), f"Missing {tag} in {doc}")
+
+    # Deleted ledger entries cannot make an already used release slot free.
+    # Include public previews and any release made outside the workflow.
+    used, page = set(), 1
+    while True:
+        releases = api(f"{base}/releases?per_page=100&page={page}")
+        for item in releases:
+            if not item["draft"]:
+                when = datetime.fromisoformat(item["published_at"].replace("Z", "+00:00"))
+                if when.astimezone(local).strftime("%Y-%m") == month:
+                    used.add(item["tag_name"])
+        if len(releases) < 100:
+            break
+        page += 1
+    require(len(used | {tag}) <= 2, "Monthly public release limit reached")
+    require(used <= {b.get("windowsTag") for b in slots.values()},
+            "Reconcile existing public releases with the monthly plan")
+
+
 def publish(m, repo):
     require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo), "Invalid repository")
     preview = m.get("prerelease", False)
@@ -227,6 +268,7 @@ def publish(m, repo):
         require(release["prerelease"] == preview, "Draft release channel differs")
         validate_assets(release["assets"], expected)
 
+    check_batch(m, tag, base)
     run = api(f'{base}/actions/runs/{m["runId"]}')
     entries = installer_manifests(m)
     for entry in entries:
@@ -262,6 +304,7 @@ def publish(m, repo):
                 validate_assets([uploaded], expected)
         release = api(f"{base}/releases/{release_id}")
         validate_assets(release["assets"], expected, complete=True)
+        check_batch(m, tag, base)
         release = api(f"{base}/releases/{release_id}", method="PATCH", payload={
             "draft": False, "prerelease": preview, "make_latest": "false" if preview else "true",
             "body": (ROOT / m["notes"]).read_text(encoding="utf-8"),

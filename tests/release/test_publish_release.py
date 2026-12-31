@@ -231,12 +231,14 @@ class ReleaseTests(unittest.TestCase):
                     self.assertTrue(args[1].endswith("/releases/42/assets?name=" + asset["name"]))
                     self.assertEqual(Path(args[args.index("--input") + 1]).name, asset["name"])
                     return json.dumps(asset)
-                with patch.object(release, "find_release", return_value=None) as find, \
+                with patch.object(release, "check_batch") as check_batch, \
+                     patch.object(release, "find_release", return_value=None) as find, \
                      patch.object(release, "verify_tag"), \
                      patch.object(release, "api", side_effect=api_responses) as api, \
                      patch.object(release, "gh", side_effect=fake_gh), \
                      patch.object(release, "unpack_msi", side_effect=lambda e, a, d: d / e["fileName"]):
                     release.publish(self.m, self.repo)
+                    self.assertEqual(check_batch.call_count, 2)
                     find.assert_called_once()
                     self.assertEqual(expected, [])
                     reads = [c.args[0] for c in api.call_args_list if "/actions/artifacts/" in c.args[0]]
